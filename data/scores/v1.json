@@ -1,0 +1,66 @@
+{
+ "n": 10000,
+ "split": 2,
+ "params_stream": 20000,
+ "features": [
+  "turnscore",
+  "hairpins",
+  "chicanes",
+  "brake_after_straight",
+  "width_ratio",
+  "slow_fraction",
+  "lap_length"
+ ],
+ "param_names": [
+  "n_points",
+  "difficulty_exp",
+  "max_disp",
+  "min_interior_angle",
+  "min_dist",
+  "width",
+  "size"
+ ],
+ "skipped_seeds": 0,
+ "build_seconds": 18.6,
+ "git": {
+  "commit": "0ea273adf2f3757038aabf67da08709ef0a9b65d",
+  "dirty": false
+ },
+ "tier_counts": [
+  2000,
+  2000,
+  2000,
+  2000,
+  2000
+ ],
+ "version": 1,
+ "weights": {
+  "turnscore": 0.16666666666666666,
+  "hairpins": 0.16666666666666666,
+  "chicanes": 0.16666666666666666,
+  "brake_after_straight": 0.16666666666666666,
+  "width_ratio": 0.16666666666666666,
+  "slow_fraction": 0.16666666666666666,
+  "lap_length": 0.0
+ },
+ "car": {
+  "name": "gt",
+  "mass": 1300.0,
+  "wheelbase": 2.7,
+  "cg_height": 0.5,
+  "front_weight": 0.48,
+  "track_front": 1.6,
+  "track_rear": 1.6,
+  "max_steer_deg": 30.0,
+  "mu": 1.0,
+  "mu_kerb": 0.9,
+  "mu_grass": 0.45,
+  "brake_bias": 0.6,
+  "drag_area": 0.75,
+  "downforce_area": 1.8,
+  "downforce_front": 0.45,
+  "air_density": 1.225,
+  "power_kw": 400.0,
+  "v_top": 80.0
+ }
+}
