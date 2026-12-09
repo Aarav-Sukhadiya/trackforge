@@ -4,6 +4,7 @@ from collections.abc import Iterable
 import numpy as np
 
 from trackforge.env import dummy
+from trackforge.env.factory import EnvSpec
 
 TRAINING_SPLIT = 0
 
@@ -97,12 +98,12 @@ def curriculum_logic(episodes: list[dict]) -> dict:
     return _result(bad, "M0 covers tier ranges only; promotion logic arrives in M6")
 
 
-def observations(episodes: list[dict], min_steps: int) -> dict:
+def observations(episodes: list[dict], min_steps: int, spec: EnvSpec) -> dict:
     bad = []
 
-    names = dummy.OBS_NAMES
+    names = spec.obs_names
 
-    lo, hi = dummy.OBS_BOUNDS[:, 0], dummy.OBS_BOUNDS[:, 1]
+    lo, hi = spec.obs_bounds[:, 0], spec.obs_bounds[:, 1]
 
     for ep in episodes:
         if ep["health"]["nan_count"] > 0:
@@ -134,7 +135,7 @@ def observations(episodes: list[dict], min_steps: int) -> dict:
         pooled_var = (n * (var + mean**2)).sum(0) / n.sum() - pooled_mean**2
 
         for k, name in enumerate(names):
-            if name not in dummy.ZERO_VARIANCE_EXEMPT and pooled_var[k] < 1e-10:
+            if name not in spec.zero_variance_exempt and pooled_var[k] < 1e-10:
                 bad.append({"problem": "zero_variance", "feature": name, "steps": int(total)})
 
     return _result(bad)
@@ -170,7 +171,7 @@ def domain_randomization(episodes: list[dict], start_step: int | None) -> dict:
     if start_step is None:
         bad = [_where(ep) | {"problem": "dr_without_schedule"} for ep in episodes if ep.get("dr")]
 
-        return _result(bad, "no DR schedule configured (arrives with physics in M3)")
+        return _result(bad, "no DR schedule configured")
 
     bad = [_where(ep) | {"problem": "dr_before_schedule"} for ep in episodes if ep.get("dr") and ep["global_step"] < start_step]
 
@@ -224,6 +225,9 @@ def resume_continuity(episodes: list[dict], events: list[dict]) -> dict:
     return _result(bad)
 
 
+DUMMY_SPEC = EnvSpec(dummy.OBS_NAMES, dummy.OBS_BOUNDS, dummy.ZERO_VARIANCE_EXEMPT, dummy.SCORE_VERSION, None)
+
+
 def not_yet(milestone: str) -> dict:
     return _result([], f"not applicable until {milestone}", skipped=True)
 
@@ -234,11 +238,12 @@ def run_checks(
     *,
     rel_tol: float = 1e-6,
     zero_variance_min_steps: int = 10_000,
-    score_version: int = dummy.SCORE_VERSION,
+    spec: EnvSpec | None = None,
     reserved: set[tuple[int, int]] | None = None,
-    dr_start_step: int | None = None,
 ) -> dict:
     episodes = list(episodes)
+
+    spec = spec or DUMMY_SPEC
 
     checks = {
         "reward_accounting": reward_accounting(episodes, rel_tol),
@@ -248,10 +253,10 @@ def run_checks(
         "mix_ratios": not_yet("M6 (curriculum)"),
         "curriculum_logic": curriculum_logic(episodes),
         "replay_buffer": not_yet("M6 (curriculum)"),
-        "observations": observations(episodes, zero_variance_min_steps),
-        "domain_randomization": domain_randomization(episodes, dr_start_step),
+        "observations": observations(episodes, zero_variance_min_steps, spec),
+        "domain_randomization": domain_randomization(episodes, spec.dr_start_step),
         "termination_reasons": termination_reasons(episodes),
-        "score_integrity": score_integrity(episodes, score_version),
+        "score_integrity": score_integrity(episodes, spec.score_version),
     }
 
     if events is not None:

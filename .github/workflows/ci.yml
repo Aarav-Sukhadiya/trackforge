@@ -29,6 +29,15 @@ jobs:
       - name: Logic-error checks on the smoke run
         run: uv run trackforge diag check runs/smoke --no-pretty
 
+      - name: Smoke training on the real simulator (32,768 steps)
+        run: uv run trackforge train --config configs/train/track-smoke.yaml --run-id track-smoke
+
+      - name: Logic-error checks on the simulator smoke run
+        run: uv run trackforge diag check runs/track-smoke --no-pretty
+
+      - name: Simulator benchmark (raw and end-to-end PPO)
+        run: uv run trackforge env bench --sb3 --rollouts 2
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -36,4 +45,6 @@ jobs:
           path: |
             runs/smoke/logs
             runs/smoke/config.yaml
+            runs/track-smoke/logs
+            runs/track-smoke/config.yaml
           if-no-files-found: ignore

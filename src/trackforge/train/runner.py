@@ -13,7 +13,7 @@ from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 
 from trackforge.ckpt import store
 from trackforge.config import RunConfig, config_diff, config_hash, load_config, save_config
-from trackforge.env.dummy import SCORE_VERSION, DummyVecTrackEnv
+from trackforge.env.factory import env_spec, make_vec_env
 from trackforge.telemetry import jsonl
 from trackforge.telemetry.log import get_logger, set_step, start_run_logging, stop_run_logging
 from trackforge.telemetry.system import GpuMonitor, git_info, package_versions
@@ -51,7 +51,7 @@ def setup_determinism(cfg: RunConfig) -> None:
 
 
 def build_env(cfg: RunConfig):
-    base = DummyVecTrackEnv(cfg.env, cfg.seed)
+    base = make_vec_env(cfg.env, cfg.seed)
 
     monitor = VecMonitor(base)
 
@@ -147,7 +147,7 @@ class Session:
         self.wall_mark = now
 
     def meta(self) -> dict:
-        return {"config_hash": config_hash(self.cfg), "score_version": SCORE_VERSION, "run_id": self.run_id, **git_info(REPO)}
+        return {"config_hash": config_hash(self.cfg), "score_version": env_spec(self.cfg.env).score_version, "run_id": self.run_id, **git_info(REPO)}
 
     def _write_parts(self, path: Path) -> None:
         model, env, base, monitor = self.model, self.env, self.base, self.monitor
@@ -330,6 +330,8 @@ class Session:
             self.episodes.close()
 
             self.model.logger.close()
+
+            self.base.close()
 
         log.info("shutdown", reason=reason, global_step=self.model.num_timesteps, episodes=self.progress["episodes"])
 

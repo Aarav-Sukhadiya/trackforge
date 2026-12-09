@@ -116,12 +116,15 @@ def test_sigterm_in_first_rollout_then_resume_is_identical(tmp_path):
     assert_no_duplicate_steps(tmp_path / "cut")
 
 
-def test_sigkill_then_resume_has_no_duplicated_steps(tmp_path):
-    ref = trackforge(*args(DETERMINISM, tmp_path, "ref", SMALL))
+@pytest.mark.parametrize("kind", ["dummy", "track"])
+def test_sigkill_then_resume_has_no_duplicated_steps(tmp_path, kind):
+    small = SMALL + [f"env.kind={kind}", "env.track_workers=1"]
+
+    ref = trackforge(*args(DETERMINISM, tmp_path, "ref", small))
 
     assert ref.returncode == 0, ref.stderr
 
-    proc = spawn(*args(DETERMINISM, tmp_path, "cut", SMALL))
+    proc = spawn(*args(DETERMINISM, tmp_path, "cut", small))
 
     log = tmp_path / "cut" / "logs" / "train.jsonl"
 

@@ -334,5 +334,39 @@ def val_eval():
 
 
 
+env_app = typer.Typer(no_args_is_help=True, help="Simulator and environment: benchmarks and the controller solvability check.")
+
+app.add_typer(env_app, name="env")
+
+
+@env_app.command("bench")
+def env_bench(
+    n_envs: Annotated[int, typer.Option(help="Cars stepped by one kernel call.")] = 32,
+    steps: Annotated[int, typer.Option(help="Control steps to time.")] = 3000,
+    sb3: Annotated[bool, typer.Option(help="Also time end-to-end PPO training (collection + updates).")] = False,
+    device: Annotated[str, typer.Option(help="Torch device for the end-to-end run.")] = "cpu",
+    rollouts: Annotated[int, typer.Option(help="PPO rollouts to time end to end.")] = 3,
+) -> None:
+    from trackforge.env.bench import end_to_end, raw_steps
+
+    result = {"raw": raw_steps(n_envs, steps)}
+
+    if sb3:
+        result["sb3"] = end_to_end(rollouts, device)
+
+    typer.echo(json.dumps(result, indent=1))
+
+
+@env_app.command("solvability")
+def env_solvability(
+    per_tier: Annotated[int, typer.Option(help="Tier-stream tracks per tier.")] = 50,
+) -> None:
+    from trackforge.env.bench import solvability
+
+    result = solvability(per_tier)
+
+    typer.echo(json.dumps(result, indent=1))
+
+
 if __name__ == "__main__":
     app()

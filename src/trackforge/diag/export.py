@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 from trackforge.diag.checks import run_checks
+from trackforge.env.factory import env_spec
 from trackforge.telemetry import jsonl
 
 MAX_POINTS = 200
@@ -52,6 +53,7 @@ def full_check(run_dir: Path) -> dict:
         run_events(run_dir),
         rel_tol=cfg.diagnostics.reward_rel_tol,
         zero_variance_min_steps=cfg.diagnostics.zero_variance_min_steps,
+        spec=env_spec(cfg.env),
     )
 
     result["run_id"] = run_dir.name

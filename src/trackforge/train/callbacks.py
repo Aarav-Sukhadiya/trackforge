@@ -5,6 +5,7 @@ import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
 
 from trackforge.diag.checks import run_checks
+from trackforge.env.factory import env_spec
 from trackforge.telemetry.log import get_logger, set_step
 from trackforge.telemetry.system import system_sample
 from trackforge.telemetry.watchdog import SpeedWatchdog, non_finite
@@ -161,7 +162,7 @@ class TrainerCallback(BaseCallback):
     def _incremental_checks(self, episodes: list[dict]) -> None:
         cfg = self.session.cfg.diagnostics
 
-        result = run_checks(episodes, rel_tol=cfg.reward_rel_tol, zero_variance_min_steps=cfg.zero_variance_min_steps)
+        result = run_checks(episodes, rel_tol=cfg.reward_rel_tol, zero_variance_min_steps=cfg.zero_variance_min_steps, spec=env_spec(self.session.cfg.env))
 
         for name in result["failing"]:
             if name in self.requested:

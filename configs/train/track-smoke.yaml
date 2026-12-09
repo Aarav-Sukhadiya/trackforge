@@ -1,0 +1,14 @@
+name: track-smoke
+seed: 0
+env:
+  kind: track
+  n_envs: 16
+  source: uniform
+  track_workers: 2
+train:
+  total_timesteps: 32_768
+  n_steps: 512
+  batch_size: 2048
+  n_epochs: 4
+ckpt:
+  every_steps: 8_192

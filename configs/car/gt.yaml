@@ -16,3 +16,33 @@ downforce_front: 0.45
 air_density: 1.225
 power_kw: 400.0
 v_top: 80.0
+vehicle:
+  yaw_inertia: 2100.0
+  wheel_radius: 0.33
+  wheel_inertia: 1.2
+  tire_bx: 12.0
+  tire_cx: 1.5
+  tire_ex: 0.0
+  tire_by_front: 11.0
+  tire_by: 16.0
+  tire_cy: 1.3
+  tire_ey: 0.0
+  rolling_resistance: 0.015
+  rolling_resistance_grass: 0.08
+  brake_torque: 12000.0
+  roll_front: 0.55
+  steer_full_lock_s: 0.5
+  steer_delay_s: 0.05
+  final_drive: 3.4
+  gears: [3.81, 2.85, 2.13, 1.59, 1.19, 0.886]
+  idle_rpm: 1000.0
+  redline_rpm: 7500.0
+  upshift_rpm: 7200.0
+  downshift_rpm: 4000.0
+  torque_rpm: [1000.0, 2500.0, 4500.0, 6500.0, 7500.0]
+  torque_nm: [350.0, 520.0, 600.0, 587.6, 510.0]
+  kinematic_below: 3.0
+  kinematic_full_below: 1.5
+  min_slip_speed: 2.0
+  kerb_width: 1.5
+  lsd_viscous: 60.0

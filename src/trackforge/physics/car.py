@@ -80,7 +80,11 @@ class CarParams(BaseModel):
 
 
 def load_car(path: str | Path) -> CarParams:
-    return CarParams.model_validate(yaml.safe_load(Path(path).read_text()))
+    data = yaml.safe_load(Path(path).read_text())
+
+    data.pop("vehicle", None)
+
+    return CarParams.model_validate(data)
 
 
 @lru_cache

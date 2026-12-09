@@ -5,7 +5,7 @@ from trackforge.env.dummy import REWARD_COMPONENTS, DummyVecTrackEnv, track_para
 
 
 def make(n=8, **kwargs):
-    env = DummyVecTrackEnv(EnvConfig(n_envs=n, **kwargs), run_seed=0)
+    env = DummyVecTrackEnv(EnvConfig(kind="dummy", n_envs=n, **kwargs), run_seed=0)
 
     env.reset()
 
@@ -129,7 +129,7 @@ def test_state_round_trip_reproduces_future_exactly():
 
     after = env.get_state()
 
-    env2 = DummyVecTrackEnv(EnvConfig(n_envs=8), run_seed=0)
+    env2 = DummyVecTrackEnv(EnvConfig(kind="dummy", n_envs=8), run_seed=0)
 
     env2.set_state(saved)
 

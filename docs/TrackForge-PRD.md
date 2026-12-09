@@ -360,6 +360,34 @@ obs, reward, terminated, truncated, info = env.step(action)
 
 `info` holds `track_seed`, `difficulty`, `progress`, `lap_time` and `ideal_lap_time` (T\*₀, standing start). A `VecTrackEnv(n=32)` steps all cars in one Numba kernel call. `TrackEnv` is the same kernel with n = 1, so single and vectorized runs share one code path. The environment never draws anything itself; rendering is a separate observer (see Run modes).
 
+**M3 as built: decisions and measurements.**
+
+Decisions the PRD left open, or changed after measuring:
+
+- **Vehicle parameters live in a `vehicle:` section of `configs/car/gt.yaml`**, loaded as `VehicleParams` (`physics/vehicle.py`), separate from `CarParams`. `CarParams` keeps exactly the fields the scorer uses, so adding dynamics parameters does not invalidate `score_version` 1.
+- **Combined slip** uses a longitudinal-priority friction ellipse: F\_y = F\_y0·√(1 − (F\_x/μF\_z)²). Peak force is μF\_z in both directions, so axle-limit formulas match `physics/limits.py`.
+- **Understeer balance.** With cornering stiffness proportional to load on both axles the car is exactly neutral-steer, and its steering gain grows without bound with speed. A hand-driven controller could not keep it on the road above about 25 m/s. The front tyre's lateral B is 11 and the rear's 16, giving an understeer gradient of about 1.25°/g, typical of a sports car. Peak grip is unchanged.
+- **Limited-slip differential.** With an open differential the lightly loaded inside rear wheel spun up (slip ratio > 8 on a gentle curve), lost its lateral force, and spun the car. The rear axle has a viscous LSD (60 N·m per rad/s, stable at the 120 Hz step).
+- **Rolling resistance** (0.015 on asphalt and kerbs, 0.08 on grass) is applied as a friction torque at the wheel, so a stopped car stays exactly still. The scorer does not model it.
+- **Steering lag** is a pure 50 ms delay (6 substeps), applied to the steering command only; the pedal acts at once. Kerbs occupy the outer 1.5 m inside each edge within the `surface` zones.
+- **The 60/40 brake bias locks the rear axle first** (the scorer's own numbers: 0.889 g rear vs 1.157 g front), so braking hard while cornering causes oversteer, as in a real car with this bias. It was kept as specified: modulating the brakes is part of the task.
+- **Track streams.** Items are keyed by `SeedSequence([31337, 0, tier, env, c, k])` (tier streams, through `sample()`) and `SeedSequence([27182, 0, env, c, k])` (the uniform arm, `random_params`). The on-disk cache (`cache/tracks/v<score_version>/`, chunks of 32 items) stores each item's seed, params and score, not its geometry: a reset regenerates the track in about 1.2 ms, which keeps the cache small enough to share across every run. Workers are spawned processes that compute the next chunk ahead.
+- **Reward weights** are the PRD's starting values (progress 1, time 0.01, steer 0.05, off-track 2, grass 1/s, cut 0.5/m, crash 10, lap 10) as `RewardConfig` defaults; the M0 dummy env keeps its own.
+
+Measured (`tests/test_physics.py`, `trackforge env bench`, `trackforge env solvability`):
+
+| Check | Result |
+| --- | --- |
+| First-axle lock deceleration vs the scorer's a\_lock (ramped brake from 15, 30 and 60 m/s) | Rear axle locks first, as predicted; brake deceleration within 0.6% (total deceleration +1.9 to +2.3%, the difference being rolling resistance) |
+| Locked-wheel stop from 30 m/s | Wheel speeds fall monotonically to exactly 0 and stay there; body speed never reverses |
+| Lateral grip on a constant-speed steer ramp | 93–95% of μ·g\_eff (15–50 m/s), so T\* is slightly optimistic for the simulated car |
+| Top speed, 0–100 km/h | 84 m/s (rev limiter in 6th), 6.6 s at full throttle with wheelspin |
+| Raw simulator, 32 cars, including resets | 88,000 env steps/s (16 Numba threads); the kernel alone about 640,000 |
+| End-to-end PPO (PRD hyperparameters, 2 × 256 MLP) | 13,800 env steps/s on CPU, 27,500 with the PPO update on the GPU |
+| Hand-written controller (speed profile at 0.6 μ, pure pursuit with yaw feedback, grip-limited braking) | 1,000 of 1,000 tier-stream tracks finished (200 per tier), none cutting more than 10 m, lap time about 1.26 × T\*₀ |
+
+The training log's `steps_per_s` covers rollout collection only; end-to-end throughput comes from `trackforge env bench --sb3`.
+
 ## Run modes: headless and head
 
 One physics core, two ways to run it. Headless is for training and runs as fast as the CPU allows. Head is a good-looking real-time demo for showing a trained agent, and is never used in the training loop.

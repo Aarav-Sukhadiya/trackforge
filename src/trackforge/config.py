@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 
 class Strict(BaseModel):
@@ -12,14 +12,29 @@ class Strict(BaseModel):
 
 
 class RewardConfig(Strict):
-    progress: float = 0.01
+    progress: float = 1.0
     time: float = 0.01
     steer: float = 0.05
-    off_track: float = 0.05
-    grass: float = 0.5
-    cut: float = 0.02
-    crash: float = 5.0
+    off_track: float = 2.0
+    grass: float = 1.0
+    cut: float = 0.5
+    crash: float = 10.0
     lap_bonus: float = 10.0
+
+
+DUMMY_DEFAULTS = {
+    "reward": {"progress": 0.01, "time": 0.01, "steer": 0.05, "off_track": 0.05, "grass": 0.5, "cut": 0.02, "crash": 5.0, "lap_bonus": 10.0},
+    "time_limit_factor": 2.5,
+}
+
+
+class DomainRandConfig(Strict):
+    enabled: bool = True
+    start_steps: int = 10_000_000
+    ramp_steps: int = 5_000_000
+    mu: float = 0.10
+    mass: float = 0.05
+    power: float = 0.05
 
 
 class DebugConfig(Strict):
@@ -28,16 +43,36 @@ class DebugConfig(Strict):
 
 
 class EnvConfig(Strict):
-    kind: Literal["dummy"] = "dummy"
+    kind: Literal["track", "dummy"] = "track"
     n_envs: int = 32
     control_hz: float = 30.0
+    substeps: int = 4
+    car: str = "gt"
+    score_version: int = 1
+    source: Literal["uniform", "tier"] = "uniform"
+    tier: int = 0
+    track_workers: int = 2
+    progress_clamp_v: float = 100.0
     track_length: tuple[float, float] = (600.0, 1200.0)
     track_width: tuple[float, float] = (10.0, 14.0)
     v_max: float = 70.0
-    time_limit_factor: float = 2.5
+    time_limit_factor: float = 3.0
     grass_limit_s: float = 2.0
     reward: RewardConfig = RewardConfig()
+    domain_rand: DomainRandConfig = DomainRandConfig()
     debug: DebugConfig = DebugConfig()
+
+    @model_validator(mode="before")
+    @classmethod
+    def dummy_defaults(cls, data):
+        if isinstance(data, dict) and data.get("kind") == "dummy":
+            data = {**data}
+
+            data["reward"] = {**DUMMY_DEFAULTS["reward"], **(data.get("reward") or {})}
+
+            data.setdefault("time_limit_factor", DUMMY_DEFAULTS["time_limit_factor"])
+
+        return data
 
 
 class TrainConfig(Strict):

@@ -84,8 +84,6 @@ class PeriodicSpline:
     def __init__(self, points: np.ndarray):
         self.p = np.asarray(points, float)
 
-        n = len(self.p)
-
         nxt = np.roll(self.p, -1, axis=0)
 
         self.h = np.linalg.norm(nxt - self.p, axis=1)
