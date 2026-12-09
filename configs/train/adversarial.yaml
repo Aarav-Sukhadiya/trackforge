@@ -4,6 +4,8 @@ env:
   kind: track
   n_envs: 32
   source: curriculum
+  curriculum:
+    promote_at: 0.6
   score_version: 2
   adversary:
     enabled: true

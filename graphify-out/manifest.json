@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796830323.1867297,
-    "seen": 1796832528.5840063,
-    "ast_hash": "cff322942ac8c2f25c875769238cd542",
+    "mtime": 1796840999.01538,
+    "seen": 1796841027.5198746,
+    "ast_hash": "9dd9f13ad35798d28737dd2c6eb72781",
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD-original.md": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD.md": {
-    "mtime": 1796825611.8872507,
-    "seen": 1796825612.7624831,
-    "ast_hash": "01e142468060094a04d63b4950892894",
+    "mtime": 1796841026.639932,
+    "seen": 1796841027.519876,
+    "ast_hash": "709173216862d8be96cb093544ced267",
     "semantic_hash": ""
   },
   ".claude/settings.json": {
@@ -498,9 +498,9 @@
     "semantic_hash": ""
   },
   "configs/train/adversarial.yaml": {
-    "mtime": 1796830206.466586,
-    "seen": 1796832528.583929,
-    "ast_hash": "fea6b94dca91bc00faa62bf797e22181",
+    "mtime": 1796833514.3511655,
+    "seen": 1796841027.5198016,
+    "ast_hash": "d74ef9395137392492591cb6b44505d2",
     "semantic_hash": ""
   },
   "configs/train/calibration.yaml": {
@@ -510,9 +510,9 @@
     "semantic_hash": ""
   },
   "configs/train/curriculum.yaml": {
-    "mtime": 1796830206.4653268,
-    "seen": 1796832528.5839334,
-    "ast_hash": "6445d4bbe27fdc3b6c14adaac74b0548",
+    "mtime": 1796833514.3495808,
+    "seen": 1796841027.5198054,
+    "ast_hash": "91864255975bc29a0419c1de9a2de94e",
     "semantic_hash": ""
   },
   "configs/train/uniform.yaml": {
