@@ -261,3 +261,36 @@ def test_cli_track_and_grid(tmp_path):
     assert grid.returncode == 0, grid.stderr
 
     assert (tmp_path / "g.png").stat().st_size > 10_000
+
+
+def generator_digest(n: int = 300) -> tuple[str, str]:
+    import hashlib
+
+    from trackforge.score.features import FEATURES
+    from trackforge.score.scorer import raw_features
+
+    rng = np.random.default_rng(0)
+
+    tracks, features = hashlib.sha256(), hashlib.sha256()
+
+    for seed in range(n):
+        track = try_generate(seed, random_params(rng), 2)
+
+        if track is None:
+            continue
+
+        for name in ("center", "kappa", "surface"):
+            tracks.update(getattr(track, name).tobytes())
+
+        f, t_star, t_star0 = raw_features(track, CAR)
+
+        features.update(np.array([f[k] for k in FEATURES] + [t_star, t_star0]).tobytes())
+
+    return tracks.hexdigest()[:16], features.hexdigest()[:16]
+
+
+GOLDEN = ("81de6161251f4d46", "b38ff1b0698ea642")
+
+
+def test_generator_and_scorer_are_bit_identical_to_the_reference_machine():
+    assert generator_digest() == GOLDEN

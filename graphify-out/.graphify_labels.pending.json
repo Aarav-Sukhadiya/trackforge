@@ -3,7 +3,7 @@
   "1": "DummyVecTrackEnv",
   "2": "cli.py",
   "3": "jsonl.py",
-  "4": "CarParams",
+  "4": "test_gen.py",
   "5": "test_resume_determinism.py",
   "6": "checks.py",
   "7": "tb.py",
@@ -24,13 +24,16 @@
   "22": "diag/__init__.py",
   "23": "numpy",
   "24": "log.py",
-  "25": ".load",
+  "25": "build_model",
   "26": "render/__init__.py",
   "27": "score/__init__.py",
   "28": "train/__init__.py",
   "29": "callbacks.py",
   "30": "Session",
-  "31": "GracefulStop",
+  "31": "TrackForge — Difficulty-Graded Procedural Tracks for AI Car Training (ORIGINAL, superseded by TrackForge-PRD.md)",
   "32": "BaseModel",
-  "34": "ndarray"
+  "33": "load_config",
+  "34": "ndarray",
+  "35": "ValueError",
+  "36": "parametrize"
 }

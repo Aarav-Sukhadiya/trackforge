@@ -1,4 +1,5 @@
 import numpy as np
+from numba import njit
 
 SAMPLES_PER_SEGMENT = 32
 
@@ -7,6 +8,76 @@ MAX_LENGTH_M = 20_000.0
 
 class DegenerateSplineError(ValueError):
     pass
+
+
+@njit(cache=True)
+def _thomas(lower, diag, upper, rhs):
+    n = diag.shape[0]
+
+    c = np.empty(n)
+
+    d = np.empty_like(rhs)
+
+    c[0] = upper[0] / diag[0]
+
+    d[0] = rhs[0] / diag[0]
+
+    for i in range(1, n):
+        m = diag[i] - lower[i] * c[i - 1]
+
+        c[i] = upper[i] / m
+
+        d[i] = (rhs[i] - lower[i] * d[i - 1]) / m
+
+    x = np.empty_like(rhs)
+
+    x[n - 1] = d[n - 1]
+
+    for i in range(n - 2, -1, -1):
+        x[i] = d[i] - c[i] * x[i + 1]
+
+    return x
+
+
+@njit(cache=True)
+def solve_cyclic(lower, diag, upper, rhs):
+    n = diag.shape[0]
+
+    alpha = upper[n - 1]
+
+    beta = lower[0]
+
+    gamma = -diag[0]
+
+    b = diag.copy()
+
+    b[0] = diag[0] - gamma
+
+    b[n - 1] = diag[n - 1] - alpha * beta / gamma
+
+    x = _thomas(lower, b, upper, rhs)
+
+    u = np.zeros((n, 1))
+
+    u[0, 0] = gamma
+
+    u[n - 1, 0] = alpha
+
+    z = _thomas(lower, b, upper, u)[:, 0]
+
+    factor = beta / gamma
+
+    denom = 1.0 + z[0] + factor * z[n - 1]
+
+    out = np.empty_like(rhs)
+
+    for j in range(rhs.shape[1]):
+        num = x[0, j] + factor * x[n - 1, j]
+
+        for i in range(n):
+            out[i, j] = x[i, j] - num / denom * z[i]
+
+    return out
 
 
 class PeriodicSpline:
@@ -23,21 +94,11 @@ class PeriodicSpline:
 
         hp = np.roll(h, 1)
 
-        a = np.zeros((n, n))
-
-        idx = np.arange(n)
-
-        a[idx, idx] = 2 * (hp + h)
-
-        a[idx, (idx - 1) % n] += hp
-
-        a[idx, (idx + 1) % n] += h
-
         slope = (nxt - self.p) / h[:, None]
 
         rhs = 6 * (slope - np.roll(slope, 1, axis=0))
 
-        self.m = np.linalg.solve(a, rhs)
+        self.m = solve_cyclic(hp, 2 * (hp + h), h.copy(), np.ascontiguousarray(rhs))
 
         self.u0 = np.concatenate([[0.0], np.cumsum(h)[:-1]])
 
@@ -68,10 +129,10 @@ class PeriodicSpline:
         r = h - t
 
         if order == 0:
-            return m0 * r**3 / (6 * h) + m1 * t**3 / (6 * h) + a0 * r + a1 * t
+            return m0 * (r * r * r) / (6 * h) + m1 * (t * t * t) / (6 * h) + a0 * r + a1 * t
 
         if order == 1:
-            return -m0 * r**2 / (2 * h) + m1 * t**2 / (2 * h) - a0 + a1
+            return -m0 * (r * r) / (2 * h) + m1 * (t * t) / (2 * h) - a0 + a1
 
         return m0 * r / h + m1 * t / h
 
@@ -119,7 +180,7 @@ def resample(points: np.ndarray, spacing: float = 1.0) -> dict:
 
     speed = np.linalg.norm(d1, axis=1)
 
-    kappa = (d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / speed**3
+    kappa = (d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]) / (speed * speed * speed)
 
     tangent = d1 / speed[:, None]
 
@@ -135,19 +196,11 @@ def periodic_scalar(values: np.ndarray, x: np.ndarray) -> np.ndarray:
 
     n = len(values)
 
-    idx = np.arange(n)
-
-    a = np.zeros((n, n))
-
-    a[idx, idx] = 4.0
-
-    a[idx, (idx - 1) % n] += 1.0
-
-    a[idx, (idx + 1) % n] += 1.0
+    ones = np.ones(n)
 
     rhs = 6.0 * (np.roll(values, -1) - 2 * values + np.roll(values, 1))
 
-    m = np.linalg.solve(a, rhs)
+    m = solve_cyclic(ones, 4.0 * ones, ones, np.ascontiguousarray(rhs[:, None]))[:, 0]
 
     pos = np.mod(np.asarray(x, float), 1.0) * n
 
@@ -157,4 +210,6 @@ def periodic_scalar(values: np.ndarray, x: np.ndarray) -> np.ndarray:
 
     j = (i + 1) % n
 
-    return m[i] * (1 - t) ** 3 / 6 + m[j] * t**3 / 6 + (values[i] - m[i] / 6) * (1 - t) + (values[j] - m[j] / 6) * t
+    r = 1 - t
+
+    return m[i] * (r * r * r) / 6 + m[j] * (t * t * t) / 6 + (values[i] - m[i] / 6) * r + (values[j] - m[j] / 6) * t

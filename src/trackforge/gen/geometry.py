@@ -120,11 +120,13 @@ def displace(points: np.ndarray, rng: np.random.Generator, difficulty_exp: float
 
     nxt = np.roll(points, -1, axis=0)
 
-    magnitude = rng.uniform(size=n) ** difficulty_exp * max_disp
+    draws = rng.uniform(size=n)
 
     angle = rng.uniform(0.0, 2 * np.pi, n)
 
-    mid = (points + nxt) / 2 + np.column_stack([np.cos(angle), np.sin(angle)]) * magnitude[:, None]
+    step = np.array([[math.cos(a) * math.pow(u, difficulty_exp), math.sin(a) * math.pow(u, difficulty_exp)] for u, a in zip(draws, angle, strict=True)])
+
+    mid = (points + nxt) / 2 + step * max_disp
 
     out = np.empty((2 * n, 2))
 
