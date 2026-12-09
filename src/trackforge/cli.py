@@ -12,7 +12,11 @@ app = typer.Typer(no_args_is_help=True, add_completion=False, help="TrackForge: 
 
 diag = typer.Typer(no_args_is_help=True, help="Training diagnostics: logic-error checks and exports.")
 
+gen = typer.Typer(no_args_is_help=True, help="Track generator: single tracks, grid views and benchmarks.")
+
 app.add_typer(diag, name="diag")
+
+app.add_typer(gen, name="gen")
 
 
 def _not_yet(milestone: str) -> None:
@@ -65,10 +69,102 @@ def train(
     raise typer.Exit(code)
 
 
-@app.command()
-def gen():
-    """Generate tracks (M1)."""
-    _not_yet("M1 (generator)")
+def _params(t: float | None, params_json: str | None):
+    from trackforge.gen.params import TrackParams, params_at
+
+    if params_json:
+        return TrackParams.from_dict(json.loads(params_json))
+
+    return params_at(0.5 if t is None else t)
+
+
+@gen.command("track")
+def gen_track(
+    seed: Annotated[int, typer.Option(help="Track seed.")],
+    split: Annotated[int, typer.Option(help="Seed space: 0 train, 1 held-out, 2 reference pool, 3 calibration, 4 validation.")] = 0,
+    t: Annotated[float | None, typer.Option(help="Difficulty of the params from 0 (easy end) to 1 (hard end).")] = None,
+    params_json: Annotated[str | None, typer.Option("--params", help="TrackParams as JSON (overrides --t).")] = None,
+    out: Annotated[Path | None, typer.Option(help="Write the track to this .npz file.")] = None,
+    png: Annotated[Path | None, typer.Option(help="Also draw it to this PNG.")] = None,
+):
+    """Generate one track and print its summary."""
+    from trackforge.gen.generate import generate
+    from trackforge.gen.plot import grid_figure
+    from trackforge.gen.track import InvalidTrackError
+
+    try:
+        track = generate(seed, _params(t, params_json), split)
+    except InvalidTrackError as error:
+        typer.echo(json.dumps({"split": split, "seed": seed, "valid": False, "failures": error.failures}))
+
+        raise typer.Exit(1) from None
+
+    summary = {
+        "split": split,
+        "seed": seed,
+        "valid": True,
+        "attempt": track.attempt,
+        "length_m": round(track.length, 1),
+        "min_radius_m": round(1 / float(abs(track.kappa).max()), 2),
+        "kerb_share": round(float((track.surface > 0).mean()), 3),
+        "params": track.params.to_dict(),
+    }
+
+    if out:
+        track.save(out)
+
+        summary["out"] = str(out)
+
+    if png:
+        grid_figure([(track, f"split {split} seed {seed} · {track.length:.0f} m")], png, cols=1)
+
+        summary["png"] = str(png)
+
+    typer.echo(json.dumps(summary))
+
+
+@gen.command("grid")
+def gen_grid(
+    out: Annotated[Path, typer.Option(help="PNG to write.")] = Path("tracks-grid.png"),
+    count: Annotated[int, typer.Option(help="Number of tracks.")] = 20,
+    split: Annotated[int, typer.Option(help="Seed space.")] = 0,
+    start_seed: Annotated[int, typer.Option(help="First seed; invalid seeds are skipped.")] = 0,
+    t: Annotated[float | None, typer.Option(help="Fixed difficulty for every track (default: spread from easy to hard).")] = None,
+):
+    """Draw a grid of generated tracks (the M1 visual check)."""
+    from trackforge.gen.generate import try_generate
+    from trackforge.gen.params import params_at
+    from trackforge.gen.plot import grid_figure
+
+    tracks, seed, skipped = [], start_seed, 0
+
+    while len(tracks) < count:
+        level = t if t is not None else len(tracks) / max(count - 1, 1)
+
+        track = try_generate(seed, params_at(level), split)
+
+        if track is None:
+            skipped += 1
+        else:
+            tracks.append((track, f"seed {seed} · t={level:.2f} · {track.length:.0f} m · w {track.width:.1f} m"))
+
+        seed += 1
+
+    typer.echo(json.dumps({"out": str(grid_figure(tracks, out)), "tracks": len(tracks), "skipped_seeds": skipped}))
+
+
+@gen.command("bench")
+def gen_bench(
+    n: Annotated[int, typer.Option(help="Seeds to generate.")] = 10_000,
+    t: Annotated[float | None, typer.Option(help="Fixed difficulty (default: random params per seed).")] = None,
+    split: Annotated[int, typer.Option(help="Seed space.")] = 0,
+):
+    """First-try validity rate and generation time (the M1 exit metrics)."""
+    from trackforge.gen.bench import benchmark
+
+    result = benchmark(n, split, "random" if t is None else "t", 0.5 if t is None else t)
+
+    typer.echo(json.dumps(result, indent=1))
 
 
 @app.command()

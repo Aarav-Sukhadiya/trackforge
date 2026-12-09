@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-`docs/TrackForge-PRD.md` is the source of truth for design decisions; read the relevant section before building a module. **M0 Foundations is built**: package layout, config system, structured logging, TensorBoard, full-state checkpoints with exact resume, the diagnostics loop (`trackforge diag`, the `diagnose-run` skill and the `train-diagnostician` subagent), CI and Graphify. Next is **M1 Generator** (`src/trackforge/gen/`). `gen/`, `score/`, `physics/`, `curriculum/` and `render/` are empty packages, and `trackforge gen / score / eval / demo / diag val-eval` exit with "not implemented yet".
+`docs/TrackForge-PRD.md` is the source of truth for design decisions; read the relevant section before building a module. **M0 Foundations and M1 Generator are built.** M0: package layout, config system, structured logging, TensorBoard, full-state checkpoints with exact resume, the diagnostics loop (`trackforge diag`, the `diagnose-run` skill and the `train-diagnostician` subagent), CI and Graphify. M1: `generate(seed, params, split, offsets)` with validity checks, 98.7% first-try valid seeds at 1.2 ms median (see "Measured in M1" in the PRD), and a 20-track grid view in `docs/images/m1-tracks-grid.png`. Next is **M2 Scorer** (`src/trackforge/score/`). `score/`, `curriculum/` and `render/` are empty packages, `physics/` holds only `CarParams`, and `trackforge score / eval / demo / diag val-eval` exit with "not implemented yet".
 
 TrackForge generates closed-loop 2D race tracks at a controlled difficulty (0–100) and uses them as a curriculum to train an RL driving agent that generalizes to unseen tracks.
 
@@ -18,6 +18,7 @@ TrackForge generates closed-loop 2D race tracks at a controlled difficulty (0–
 - Resume: `uv run trackforge train --resume runs/<run_id> [--force]`. It uses `runs/<id>/config.yaml` (edit it to change logging etc.); a config-hash change exits 4 and lists the changed keys unless `--force` is given. Exit 3 means a NaN/inf stop with an emergency checkpoint.
 - Diagnostics: `uv run trackforge diag check runs/<id>` (JSON, exit 1 on any violation), `diag export runs/<id>` (writes `diagnostics/export-<step>.json`), `diag events runs/<id>` (the cheap wake-up read: new `diagnose_request` events and `should_diagnose`).
 - Diagnostics loop while a run trains: `claude` in the repo, then `/loop 20m /diagnose-run runs/<run_id>`. `configs/train/bug-dropped-reward.yaml` is a dummy run with a deliberately injected bug (the steer term left out of the reward total) for testing the loop.
+- Generator: `uv run trackforge gen track --seed 42 [--split 0] [--t 0.7] [--out t.npz] [--png t.png]`, `gen grid --out grid.png [--count 20] [--t X]` (default spreads t from easy to hard), `gen bench [--n 10000] [--t X]` (the M1 exit metrics; pin to one core with `taskset -c 2` for the PRD's single-core number).
 - TensorBoard: `uv run tensorboard --logdir runs`.
 - Graphify: `graphify update .` rebuilds `graphify-out/` (code and Markdown structure, no LLM); `/graphify --update` in Claude Code adds semantic extraction of docs. Run `graphify hook install` once per clone so the post-commit hook rebuilds it (git hooks are not versioned).
 
@@ -28,6 +29,8 @@ TrackForge generates closed-loop 2D race tracks at a controlled difficulty (0–
 - `ckpt/store.py`: atomic checkpoint directories (`.tmp-<step>` → fsync → rename → fsync parent), SHA-256 `manifest.json`, `find_resumable` (skips corrupt, non-resumable and `emergency/`), retention (last 3, first per 10M, `.pinned` kept).
 - `train/runner.py`: `Session` (build, save, load, run), `train_new`, `train_resume`. `train/callbacks.py`: `TrainerCallback` (episode logging, NaN watchdog, saves and `GracefulStop` in `_on_rollout_start`, rollout metrics, incremental checks → `diagnose_request`).
 - `diag/checks.py`: the PRD's logic-error checks over episode records (mix ratios and replay buffer are `skipped` until M6). `diag/export.py`: export, `diag events` decision rule, run status.
+- `gen/`: `params.py` (`TrackParams`, the PRD's `EASY`/`HARD` ends, `params_at(t)`, `random_params`; `difficulty_exp` interpolates log-scale), `geometry.py` (hull, Numba push-apart and angle fix, displacement), `spline.py` (own C2 periodic cubic spline, chord-length knots, arc-length resampling; `periodic_scalar` for Phase B offsets), `validity.py` (Numba grid-hash edge-intersection and section-clearance checks, min radius, lap length, start straight), `generate.py` (pipeline, `fix_radii`, kerb zones, re-seeding, `InvalidTrackError`), `track.py` (`Track`, `.npz`), `plot.py`, `bench.py`.
+- `physics/car.py`: `CarParams` loaded from `configs/car/gt.yaml` (`nominal_car()`); the one car-parameter source for the generator's radius check, and later the scorer and physics.
 - `configs/train/`: `dummy.yaml`, `smoke.yaml` (CI, 50k steps), `determinism.yaml` (2 rollouts of 32 × 1024), `bug-dropped-reward.yaml`.
 - `.claude/skills/diagnose-run/SKILL.md`, `.claude/agents/train-diagnostician.md`; `.github/workflows/ci.yml` (tests + smoke run + `diag check`), `nightly.yml` (2M-step determinism).
 
@@ -36,6 +39,9 @@ TrackForge generates closed-loop 2D race tracks at a controlled difficulty (0–
 - `PPO.load` re-seeds every global RNG in `_setup_model`, so RNG states are restored *after* loading. `force_reset=False` keeps `_last_obs`.
 - With the linear LR schedule, the last update of a run has learning rate 0, so in the 2-rollout determinism test the post-resume update moves only the Adam moments. That test therefore also compares optimizer state and every `episodes.jsonl` line; the SIGKILL test resumes mid-run and compares weights proper.
 - `episodes.jsonl` is zstd-compressed (`.jsonl.zst`) when a run completes; readers go through `telemetry.jsonl.iter_jsonl`, which handles both.
+- The generator's control points are CCW, so `normal` (left of travel) points inward: `left` is the inner edge, and κ > 0 is a left turn.
+- `fix_radii` (pipeline step 7, added in M1) relaxes control points until the spline radius clears the validity minimum; without it the radius check rejected 30–70% of seeds. Changing the car's `max_steer_deg` or `wheelbase` changes every generated track, because the required radius comes from `CarParams`.
+- Numba functions use `cache=True`; the first call in a fresh checkout compiles (about 2 s). `trackforge/__init__.py` sets `NUMBA_DISABLE_INTEL_SVML=1` before Numba is imported.
 - Train metrics from `train()` are flushed in `_on_rollout_start` (before any save), so TensorBoard has no gap after a resume.
 
 ## Architecture (big picture)
