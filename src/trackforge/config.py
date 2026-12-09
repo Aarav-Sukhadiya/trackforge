@@ -42,14 +42,52 @@ class DebugConfig(Strict):
     nan_reward_after_steps: int | None = None
 
 
+class CurriculumConfig(Strict):
+    start_tier: int = 0
+    mix_active: float = 0.7
+    mix_lower: float = 0.2
+    mix_preview: float = 0.1
+    p_fresh: float = 0.2
+    window: int = 500
+    promote_at: float = 0.8
+    demote_below: float = 0.3
+    demote_patience: int = 2000
+    cooldown: int = 2000
+    buffer_size: int = 2000
+    rho_stale: float = 0.3
+    min_attempts: int = 4
+    drop_attempts: int = 8
+
+
+class AdversaryConfig(Strict):
+    enabled: bool = False
+    p_b: float = 0.3
+    start_frac: float = 0.6
+    slots: int = 12
+    hard_share: float = 0.8
+    hard_lam_lo: float = 0.25
+    max_offset: float = 8.0
+    div_history: int = 200
+    div_radius: float = 0.15
+    div_max: float = 0.5
+    hidden: list[int] = [64, 64]
+    init_log_std: float = -0.5
+    lr: float = 3e-4
+    epochs: int = 4
+    clip: float = 0.2
+    ent_coef: float = 0.001
+    min_batch: int = 16
+    check_threads: int = 2
+
+
 class EnvConfig(Strict):
     kind: Literal["track", "dummy"] = "track"
     n_envs: int = 32
     control_hz: float = 30.0
     substeps: int = 4
     car: str = "gt"
-    score_version: int = 1
-    source: Literal["uniform", "tier"] = "uniform"
+    score_version: int = 2
+    source: Literal["uniform", "tier", "curriculum"] = "uniform"
     tier: int = 0
     track_workers: int = 2
     progress_clamp_v: float = 100.0
@@ -58,8 +96,11 @@ class EnvConfig(Strict):
     v_max: float = 70.0
     time_limit_factor: float = 3.0
     grass_limit_s: float = 2.0
+    stall_limit_s: float = 5.0
     reward: RewardConfig = RewardConfig()
     domain_rand: DomainRandConfig = DomainRandConfig()
+    curriculum: CurriculumConfig = CurriculumConfig()
+    adversary: AdversaryConfig = AdversaryConfig()
     debug: DebugConfig = DebugConfig()
 
     @model_validator(mode="before")
@@ -113,6 +154,11 @@ class TelemetryConfig(Strict):
 
 
 class EvalConfig(Strict):
+    enabled: bool = False
+    set: str = "val-v1"
+    threads: int = 4
+    videos: bool = False
+    video_tiers: list[int] = [0, 2, 4]
     quick_every_steps: int = 1_000_000
     full_every_steps: int = 5_000_000
 

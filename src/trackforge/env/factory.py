@@ -13,6 +13,7 @@ class EnvSpec:
     zero_variance_exempt: list[str]
     score_version: int
     dr_start_step: int | None
+    curriculum: object = None
 
 
 def env_spec(cfg: EnvConfig) -> EnvSpec:
@@ -23,7 +24,9 @@ def env_spec(cfg: EnvConfig) -> EnvSpec:
 
     dr = cfg.domain_rand.start_steps if cfg.domain_rand.enabled else None
 
-    return EnvSpec(track_env.OBS_NAMES, track_env.OBS_BOUNDS, track_env.ZERO_VARIANCE_EXEMPT, cfg.score_version, dr)
+    curriculum = cfg.curriculum if cfg.source == "curriculum" else None
+
+    return EnvSpec(track_env.OBS_NAMES, track_env.OBS_BOUNDS, track_env.ZERO_VARIANCE_EXEMPT, cfg.score_version, dr, curriculum)
 
 
 def make_vec_env(cfg: EnvConfig, seed: int):

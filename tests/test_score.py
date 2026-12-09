@@ -230,6 +230,8 @@ def test_cli_score_track():
 
     data = json.loads(out.stdout)
 
-    assert data["score_version"] == 1 and 0 <= data["difficulty"] <= 100
+    assert data["score_version"] == 2 and 0 <= data["difficulty"] <= 100
+
+    assert {"min_radius", "max_dkappa"} <= set(data["features"])
 
     assert data["t_star0"] > data["t_star"] > 0

@@ -1,0 +1,133 @@
+{
+ "n": 10000,
+ "split": 2,
+ "params_stream": 20000,
+ "features": [
+  "turnscore",
+  "hairpins",
+  "chicanes",
+  "brake_after_straight",
+  "width_ratio",
+  "slow_fraction",
+  "lap_length",
+  "min_radius",
+  "max_dkappa"
+ ],
+ "param_names": [
+  "n_points",
+  "difficulty_exp",
+  "max_disp",
+  "min_interior_angle",
+  "min_dist",
+  "width",
+  "size"
+ ],
+ "skipped_seeds": 0,
+ "build_seconds": 18.2,
+ "git": {
+  "commit": "298dd90525ce59e8d50526a0597b23744f80557f",
+  "dirty": true
+ },
+ "tier_counts": [
+  2000,
+  2000,
+  2000,
+  2000,
+  2000
+ ],
+ "version": 2,
+ "derived_from": 1,
+ "calibration": {
+  "features": [
+   "turnscore",
+   "hairpins",
+   "chicanes",
+   "brake_after_straight",
+   "width_ratio",
+   "slow_fraction",
+   "lap_length",
+   "min_radius",
+   "max_dkappa"
+  ],
+  "weights": {
+   "turnscore": 0.0002704741907009441,
+   "hairpins": 0.2107009953142565,
+   "chicanes": 0.09414421575787282,
+   "brake_after_straight": 0.0,
+   "width_ratio": 0.009169872964361971,
+   "slow_fraction": 0.12797976200827418,
+   "lap_length": 0.3046638253519168,
+   "min_radius": 0.0,
+   "max_dkappa": 0.25307085441261673
+  },
+  "intercept": -5.014182174020986,
+  "logit_scale": 6.99312341267791,
+  "n_fit": 500,
+  "n_test": 500,
+  "attempts": 8,
+  "rho_test": 0.5362282384686345,
+  "rho_fit": 0.5298563191206795,
+  "rho_test_v1": 0.2063364843179981,
+  "rho_feature_test": {
+   "turnscore": 0.030462199808055052,
+   "hairpins": 0.2750796097988061,
+   "chicanes": 0.28012601737472154,
+   "brake_after_straight": 0.02448474038346098,
+   "width_ratio": 0.10151012571022389,
+   "slow_fraction": 0.09243154571482463,
+   "lap_length": 0.20280756364912952,
+   "min_radius": 0.3909894804445658,
+   "max_dkappa": 0.40714479438365586
+  },
+  "failure_rate_mean": 0.203375,
+  "failure_rate_by_new_tier": [
+   0.05176767676767677,
+   0.07142857142857142,
+   0.15212264150943397,
+   0.2706185567010309,
+   0.4946236559139785
+  ],
+  "failure_rate_by_v1_tier": [
+   0.11328125,
+   0.1868421052631579,
+   0.17574257425742573,
+   0.19625,
+   0.32407407407407407
+  ],
+  "split_half_rho": 0.6301505452943607,
+  "spearman_brown": 0.7731194485237836,
+  "run": "uniform-calib-s3",
+  "checkpoint": "/home/aarav/Projects/Python_Projects/trackforge/runs/uniform-calib-s3/ckpt/snapshots/000035028992"
+ },
+ "weights": {
+  "turnscore": 0.0002704741907009441,
+  "hairpins": 0.2107009953142565,
+  "chicanes": 0.09414421575787282,
+  "brake_after_straight": 0.0,
+  "width_ratio": 0.009169872964361971,
+  "slow_fraction": 0.12797976200827418,
+  "lap_length": 0.3046638253519168,
+  "min_radius": 0.0,
+  "max_dkappa": 0.25307085441261673
+ },
+ "car": {
+  "name": "gt",
+  "mass": 1300.0,
+  "wheelbase": 2.7,
+  "cg_height": 0.5,
+  "front_weight": 0.48,
+  "track_front": 1.6,
+  "track_rear": 1.6,
+  "max_steer_deg": 30.0,
+  "mu": 1.0,
+  "mu_kerb": 0.9,
+  "mu_grass": 0.45,
+  "brake_bias": 0.6,
+  "drag_area": 0.75,
+  "downforce_area": 1.8,
+  "downforce_front": 0.45,
+  "air_density": 1.225,
+  "power_kw": 400.0,
+  "v_top": 80.0
+ }
+}

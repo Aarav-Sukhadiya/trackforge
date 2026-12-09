@@ -2,6 +2,8 @@ import json
 import os
 import pickle
 import random
+import subprocess
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -184,7 +186,25 @@ class Session:
 
         (path / "progress.json").write_text(json.dumps({**self.progress, "tier": self.tier}))
 
-        (path / "curriculum.json").write_text(json.dumps({"active_tier": self.tier, "phase": "none"}))
+        curriculum = getattr(base, "curriculum", None)
+
+        if curriculum is None:
+            (path / "curriculum.json").write_text(json.dumps({"active_tier": self.tier, "phase": "none"}))
+        else:
+            state = curriculum.state()
+
+            (path / "curriculum.json").write_text(json.dumps({"active_tier": self.tier, "phase": "A", **state["meta"]}))
+
+            np.savez(path / "curriculum.npz", **state["arrays"])
+
+        adversary = getattr(base, "adversary", None)
+
+        if adversary is not None:
+            state = adversary.state()
+
+            (path / "adversary.json").write_text(json.dumps(state["meta"]))
+
+            torch.save(state["torch"], path / "adversary.pt")
 
     def save(self, step: int, reason: str) -> None:
         self.progress["global_step"] = step
@@ -197,7 +217,7 @@ class Session:
 
         path = store.write_checkpoint(self.ckpt_root, step, self._write_parts, self.meta())
 
-        if self.cfg.ckpt.snapshots and reason == "periodic":
+        if self.cfg.ckpt.snapshots and reason in ("periodic", "final"):
             self._write_snapshot(step)
 
         seconds = time.perf_counter() - t0
@@ -215,6 +235,8 @@ class Session:
             torch.save(self.model.policy.state_dict(), path / "policy.pth")
 
             self.env.save(str(path / "vecnormalize.pkl"))
+
+            save_config(self.cfg, path / "config.yaml")
 
         store.write_checkpoint(root, step, parts, self.meta(), resumable=False)
 
@@ -246,6 +268,21 @@ class Session:
 
         with np.load(ckpt.path / "env_state.npz") as data:
             self.base.set_state({k: data[k] for k in data.files})
+
+        curriculum = getattr(self.base, "curriculum", None)
+
+        if curriculum is not None:
+            meta = json.loads((ckpt.path / "curriculum.json").read_text())
+
+            with np.load(ckpt.path / "curriculum.npz") as data:
+                curriculum.load({"meta": meta, "arrays": {k: data[k] for k in data.files}})
+
+        adversary = getattr(self.base, "adversary", None)
+
+        if adversary is not None:
+            meta = json.loads((ckpt.path / "adversary.json").read_text())
+
+            adversary.load({"meta": meta, "torch": torch.load(ckpt.path / "adversary.pt", weights_only=False)})
 
         with (ckpt.path / "loop_state.pkl").open("rb") as f:
             loop = pickle.load(f)
@@ -341,6 +378,23 @@ class Session:
         return code
 
 
+def start_eval_watcher(cfg: RunConfig, run_dir: Path):
+    if not cfg.eval.enabled or cfg.env.kind != "track":
+        return None
+
+    env = {**os.environ, "NUMBA_NUM_THREADS": str(cfg.eval.threads), "NUMBA_DISABLE_INTEL_SVML": "1"}
+
+    out = (run_dir / "logs" / "eval.jsonl").open("a")
+
+    cmd = [sys.executable, "-m", "trackforge.cli", "eval", "watch", str(run_dir), "--pid", str(os.getpid()), "--threads", str(cfg.eval.threads)]
+
+    proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+
+    log.info("eval_watcher_started", pid=proc.pid, set=cfg.eval.set)
+
+    return proc
+
+
 def make_run_dir(cfg: RunConfig, run_id: str | None) -> tuple[Path, str]:
     run_id = run_id or f"{cfg.name}-{datetime.now():%Y%m%d-%H%M%S}"
 
@@ -390,6 +444,8 @@ def train_new(cfg: RunConfig, run_id: str | None = None) -> tuple[int, Path]:
         log_run_start(session, None)
 
         session.start_new()
+
+        start_eval_watcher(cfg, run_dir)
 
         return session.run(stop), run_dir
     finally:
@@ -451,6 +507,8 @@ def train_resume(run_dir: Path, force: bool = False, config_path: Path | None = 
         log_run_start(session, ckpt.step)
 
         session.load(ckpt)
+
+        start_eval_watcher(cfg, run_dir)
 
         set_step(ckpt.step, session.tier)
 

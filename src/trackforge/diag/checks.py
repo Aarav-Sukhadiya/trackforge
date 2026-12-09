@@ -87,7 +87,7 @@ def seed_splits(episodes: list[dict], reserved: set[tuple[int, int]]) -> dict:
     return _result(bad)
 
 
-def curriculum_logic(episodes: list[dict]) -> dict:
+def curriculum_logic(episodes: list[dict], events: list[dict] | None = None, cfg=None) -> dict:
     bad = []
 
     for ep in episodes:
@@ -95,7 +95,121 @@ def curriculum_logic(episodes: list[dict]) -> dict:
             if ep.get(key) is not None and not 0 <= ep[key] < N_TIERS:
                 bad.append({**_where(ep), "problem": f"{key}_out_of_range", "value": ep[key]})
 
-    return _result(bad, "M0 covers tier ranges only; promotion logic arrives in M6")
+    if cfg is None or events is None:
+        return _result(bad, "tier ranges only (no curriculum, or no events to compare)")
+
+    expected = replay_tier_changes(episodes, cfg)
+
+    logged = [(e["global_step"], e["from"], e["to"]) for e in events if e.get("event") == "tier_change"]
+
+    for k in range(max(len(expected), len(logged))):
+        want = expected[k] if k < len(expected) else None
+
+        got = logged[k] if k < len(logged) else None
+
+        if want != got:
+            bad.append({"problem": "tier_change_mismatch", "expected": want, "logged": got})
+
+            break
+
+    return _result(bad, f"replayed the promotion/demotion rule over {len(episodes)} episodes: {len(expected)} tier changes expected, {len(logged)} logged")
+
+
+def replay_tier_changes(episodes: list[dict], cfg) -> list[tuple[int, int, int]]:
+    from collections import deque
+
+    active, window, below, cooldown, out = cfg.start_tier, deque(maxlen=cfg.window), 0, 0, []
+
+    for ep in episodes:
+        if not (ep.get("fresh") and ep.get("source") == "active" and ep["tier"] == active):
+            continue
+
+        window.append(int(ep["outcome"] == "lap"))
+
+        cooldown = max(cooldown - 1, 0)
+
+        if len(window) < cfg.window:
+            continue
+
+        rate = sum(window) / len(window)
+
+        below = below + 1 if rate < cfg.demote_below else 0
+
+        if rate >= cfg.promote_at and cooldown == 0 and active < N_TIERS - 1:
+            out.append((ep["global_step"], active, active + 1))
+
+            active, below = active + 1, 0
+
+            window.clear()
+        elif below >= cfg.demote_patience and active > 0:
+            out.append((ep["global_step"], active, active - 1))
+
+            active, below, cooldown = active - 1, 0, cfg.cooldown
+
+            window.clear()
+
+    return out
+
+
+def mix_ratios(episodes: list[dict], events: list[dict] | None, cfg, min_episodes: int = 2000, tol: float = 0.05) -> dict:
+    from trackforge.curriculum.phase_a import BUCKETS, tier_mix
+
+    if cfg is None:
+        return _result([], "no curriculum in this run", skipped=True)
+
+    changes = [e["global_step"] for e in events or [] if e.get("event") == "tier_change"]
+
+    since = max(changes, default=-1)
+
+    segment = [ep for ep in episodes if ep["global_step"] > since and ep.get("source") in BUCKETS]
+
+    if not segment:
+        return _result([], "no curriculum episodes since the last tier change", skipped=True)
+
+    active = Counter(ep["active_tier"] for ep in segment).most_common(1)[0][0]
+
+    segment = [ep for ep in segment if ep["active_tier"] == active]
+
+    if len(segment) < min_episodes:
+        return _result([], f"needs {min_episodes} episodes since the last tier change, have {len(segment)}", skipped=True)
+
+    bad = []
+
+    want = Counter()
+
+    for _, bucket, share in tier_mix(active, cfg):
+        want[BUCKETS[bucket]] += share
+
+    have = Counter(ep["source"] for ep in segment)
+
+    for bucket in BUCKETS:
+        share = have[bucket] / len(segment)
+
+        if abs(share - want[bucket]) > tol:
+            bad.append({"problem": "bucket_share", "bucket": bucket, "active_tier": active, "share": round(share, 4), "expected": round(want[bucket], 4)})
+
+    drawn = sum(ep["fresh"] and not ep.get("fresh_forced") for ep in segment) / len(segment)
+
+    if abs(drawn - cfg.p_fresh) > tol:
+        bad.append({"problem": "fresh_share", "share": round(drawn, 4), "expected": cfg.p_fresh})
+
+    return _result(bad, f"{len(segment)} episodes at active tier {active}")
+
+
+def replay_buffer(episodes: list[dict], cfg, min_evicted: int = 100) -> dict:
+    if cfg is None:
+        return _result([], "no curriculum in this run", skipped=True)
+
+    last = next((ep["buffer"] for ep in reversed(episodes) if ep.get("buffer")), None)
+
+    if last is None or last["evicted"] < min_evicted:
+        return _result([], f"needs {min_evicted} evicted tracks, have {0 if last is None else last['evicted']}", skipped=True)
+
+    mean = last["evicted_attempts"] / last["evicted"]
+
+    bad = [] if mean >= 3 else [{"problem": "few_attempts_per_evicted_track", "mean_attempts": round(mean, 3), "evicted": last["evicted"]}]
+
+    return _result(bad, f"mean attempts per evicted track {mean:.2f}")
 
 
 def observations(episodes: list[dict], min_steps: int, spec: EnvSpec) -> dict:
@@ -250,9 +364,9 @@ def run_checks(
         "progress_bounds": progress_bounds(episodes),
         "impossible_laps": impossible_laps(episodes),
         "seed_splits": seed_splits(episodes, reserved or set()),
-        "mix_ratios": not_yet("M6 (curriculum)"),
-        "curriculum_logic": curriculum_logic(episodes),
-        "replay_buffer": not_yet("M6 (curriculum)"),
+        "mix_ratios": mix_ratios(episodes, events, spec.curriculum),
+        "curriculum_logic": curriculum_logic(episodes, events, spec.curriculum),
+        "replay_buffer": replay_buffer(episodes, spec.curriculum),
         "observations": observations(episodes, zero_variance_min_steps, spec),
         "domain_randomization": domain_randomization(episodes, spec.dr_start_step),
         "termination_reasons": termination_reasons(episodes),

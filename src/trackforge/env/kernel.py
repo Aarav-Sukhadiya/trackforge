@@ -31,17 +31,17 @@ N_OBS = 57
 
 N_REWARD = 8
 
-S_LOC, S_PROG, S_MAX, GRASS_T, SKIPPED, OFF_M, TOP_SPEED, LAT, HEAD, A0S, A0P, A1S, A1P, A2S, A2P, ON_PREV, REWARD_TOTAL = range(17)
+S_LOC, S_PROG, S_MAX, GRASS_T, SKIPPED, OFF_M, TOP_SPEED, LAT, HEAD, A0S, A0P, A1S, A1P, A2S, A2P, ON_PREV, REWARD_TOTAL, STALL_T = range(18)
 
-N_EF = 17
+N_EF = 18
 
 IDX, STEPS, STEP_LIMIT, CLAMP_HITS, CREDITED_OFF, NAN_COUNT, OBS_N = range(7)
 
 N_EI = 7
 
-NONE, LAP, CRASH, GRASS_OUT, TIMEOUT = range(5)
+NONE, LAP, CRASH, GRASS_OUT, TIMEOUT, STALL = range(6)
 
-OUTCOMES = ["", "lap", "crash", "grass", "timeout"]
+OUTCOMES = ["", "lap", "crash", "grass", "timeout", "stall"]
 
 
 class TrackBank:
@@ -568,7 +568,7 @@ def reset_cars(
 def step_cars(
     actions, phys, veh, ef, ei, wsurf, obs, comps, outcome, stats_min, stats_max, stats_sum, stats_sq, lo, hi,
     center, tangent, normal, kappa, s, surface, edges, npts, length, half_w, origin, dims, start, items,
-    substeps, dt_ctrl, v_clamp, grass_limit,
+    substeps, dt_ctrl, v_clamp, grass_limit, stall_limit,
 ):
     dt = dt_ctrl / substeps
 
@@ -658,6 +658,8 @@ def step_cars(
 
             e[OFF_M] += speed * dt_ctrl
 
+        e[STALL_T] = 0.0 if advance > 0.0 else e[STALL_T] + dt_ctrl
+
         e[S_MAX] = max(e[S_MAX], e[S_PROG])
 
         all_grass = wsurf[i, 0] == V.GRASS and wsurf[i, 1] == V.GRASS and wsurf[i, 2] == V.GRASS and wsurf[i, 3] == V.GRASS
@@ -671,6 +673,8 @@ def step_cars(
         grass_out = e[GRASS_T] > grass_limit and not crash
 
         lap = e[S_MAX] >= L and on_track and not crash
+
+        stall = stall_limit > 0.0 and e[STALL_T] > stall_limit and not (lap or crash or grass_out)
 
         left = e[ON_PREV] > 0.5 and not on_track
 
@@ -690,7 +694,7 @@ def step_cars(
 
         c[5] = 0.0 if on_track else -speed * dt_ctrl
 
-        c[6] = -1.0 if crash or grass_out else 0.0
+        c[6] = -1.0 if crash or grass_out or stall else 0.0
 
         c[7] = 1.0 if lap else 0.0
 
@@ -700,6 +704,8 @@ def step_cars(
             outcome[i] = CRASH
         elif grass_out:
             outcome[i] = GRASS_OUT
+        elif stall:
+            outcome[i] = STALL
         elif st[STEPS] >= st[STEP_LIMIT]:
             outcome[i] = TIMEOUT
         else:

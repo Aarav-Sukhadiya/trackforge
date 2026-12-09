@@ -152,6 +152,7 @@ def generate(
     split: int = 0,
     offsets: np.ndarray | None = None,
     car: CarParams | None = None,
+    reseed: bool = True,
 ) -> Track:
     params = params or TrackParams()
 
@@ -162,7 +163,7 @@ def generate(
     if offsets.shape != (N_OFFSETS,):
         raise ValueError(f"offsets must have {N_OFFSETS} values")
 
-    attempts = 1 if np.any(offsets != 0) else MAX_ATTEMPTS
+    attempts = MAX_ATTEMPTS if reseed and not np.any(offsets != 0) else 1
 
     failures = []
 

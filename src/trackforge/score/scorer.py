@@ -8,14 +8,14 @@ import numpy as np
 from trackforge.gen.params import TrackParams
 from trackforge.gen.track import Track
 from trackforge.physics.car import CarParams, nominal_car
-from trackforge.score.features import DIRECTIONS, FEATURES, compute_features
+from trackforge.score.features import DIRECTIONS, EXTRA_FEATURES, FEATURES, compute_features, extra_features
 from trackforge.score.profile import speed_profile
 
 REPO = Path(__file__).resolve().parents[3]
 
 SCORES_DIR = REPO / "data" / "scores"
 
-CURRENT_VERSION = 1
+CURRENT_VERSION = 2
 
 N_TIERS = 5
 
@@ -60,10 +60,13 @@ class TrackScore:
         }
 
 
-def raw_features(track: Track, car: CarParams) -> tuple[dict, float, float]:
+def raw_features(track: Track, car: CarParams, names: list[str] = FEATURES) -> tuple[dict, float, float]:
     profile = speed_profile(track.kappa, track.length, car)
 
     features, _ = compute_features(track.kappa, profile.v, track.length, track.width, car.v_top)
+
+    if any(name in EXTRA_FEATURES for name in names):
+        features.update(extra_features(track.kappa, track.length))
 
     return features, profile.t_star, profile.t_star0
 
@@ -84,10 +87,14 @@ class Scorer:
 
         self.car = car
 
-    def hardness(self, features: dict) -> dict:
+    @property
+    def feature_names(self) -> list[str]:
+        return self.meta.get("features", FEATURES)
+
+    def hardness(self, features: dict, names: list[str] | None = None) -> dict:
         out = {}
 
-        for name in FEATURES:
+        for name in names or self.feature_names:
             pct = float(percentile(self.sorted_features[name], features[name]))
 
             out[name] = pct if DIRECTIONS[name] > 0 else 1.0 - pct
@@ -95,7 +102,7 @@ class Scorer:
         return out
 
     def composite(self, hardness: dict) -> float:
-        return float(sum(self.weights[name] * hardness[name] for name in FEATURES))
+        return float(sum(self.weights[name] * hardness[name] for name in self.feature_names))
 
     def difficulty_from_features(self, features: dict) -> tuple[float, dict]:
         hardness = self.hardness(features)
@@ -103,7 +110,7 @@ class Scorer:
         return 100.0 * float(percentile(self.sorted_composite, self.composite(hardness))), hardness
 
     def score(self, track: Track) -> TrackScore:
-        features, t_star, t_star0 = raw_features(track, self.car)
+        features, t_star, t_star0 = raw_features(track, self.car, self.feature_names)
 
         difficulty, hardness = self.difficulty_from_features(features)
 

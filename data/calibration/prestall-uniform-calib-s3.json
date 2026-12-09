@@ -1,0 +1,9 @@
+{
+ "checkpoint": "/home/aarav/Projects/Python_Projects/trackforge/runs/uniform-calib-s3/ckpt/snapshots/000030015488",
+ "attempts": 8,
+ "n": 1000,
+ "seconds": 72.1,
+ "dr": 1.0,
+ "deterministic": false,
+ "split": 3
+}

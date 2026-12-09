@@ -126,9 +126,16 @@ def test_sigterm_in_first_rollout_then_resume_is_identical(tmp_path):
     assert_no_duplicate_steps(tmp_path / "cut")
 
 
-@pytest.mark.parametrize("kind", ["dummy", "track"])
+CURRICULUM = ["env.kind=track", "env.source=curriculum", "env.curriculum.window=8", "env.curriculum.promote_at=0.0"]
+
+ADVERSARY = CURRICULUM + ["env.adversary.enabled=true", "env.adversary.start_frac=0.0", "env.adversary.slots=4", "env.adversary.min_batch=2"]
+
+KINDS = {"dummy": ["env.kind=dummy"], "track": ["env.kind=track"], "curriculum": CURRICULUM, "adversary": ADVERSARY}
+
+
+@pytest.mark.parametrize("kind", list(KINDS))
 def test_sigkill_then_resume_has_no_duplicated_steps(tmp_path, kind):
-    small = SMALL + [f"env.kind={kind}", "env.track_workers=1"]
+    small = SMALL + KINDS[kind] + ["env.track_workers=1"]
 
     ref = trackforge(*args(DETERMINISM, tmp_path, "ref", small))
 
@@ -165,6 +172,24 @@ def test_sigkill_then_resume_has_no_duplicated_steps(tmp_path, kind):
     assert_no_duplicate_steps(tmp_path / "cut")
 
     assert_same_result(tmp_path / "ref", tmp_path / "cut")
+
+    if kind == "adversary":
+        episodes = read_jsonl(tmp_path / "cut" / "logs" / "episodes.jsonl")
+
+        assert any(e["event"] == "phase_b_started" for e in read_jsonl(log))
+
+        assert any(ep["source"] == "generator" for ep in episodes)
+
+        assert any(ep.get("phase_b_draw") for ep in episodes)
+
+    if kind == "curriculum":
+        changes = [e for e in read_jsonl(log) if e["event"] == "tier_change"]
+
+        assert len(changes) >= 2
+
+        assert [e["to"] for e in changes] == list(range(1, len(changes) + 1))
+
+        assert any(e["event"] == "checkpoint_saved" and e["reason"] == "tier_change" for e in read_jsonl(log))
 
 
 def test_resume_refuses_changed_config_unless_forced(tmp_path):

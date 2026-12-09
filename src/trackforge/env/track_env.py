@@ -7,7 +7,7 @@ from stable_baselines3.common.vec_env.base_vec_env import VecEnv
 
 from trackforge.config import EnvConfig
 from trackforge.env import kernel as K
-from trackforge.env.streams import UNIFORM, TrackStreams, item_track
+from trackforge.env.streams import ITEM_DTYPE, UNIFORM, TrackStreams, item_track
 from trackforge.gen.track import Track
 from trackforge.physics import vehicle as V
 from trackforge.score.features import FEATURES
@@ -46,6 +46,14 @@ OBS_BOUNDS = np.array([[lo, hi] for _, lo, hi in OBS_GROUPS])
 ZERO_VARIANCE_EXEMPT = ["grass_timer", "surface_front", "surface_rear"]
 
 DR_TAG = 16_180
+
+DRAW_TAG = 17_320
+
+GENERATOR = 3
+
+GENERATOR_TIER = -3
+
+FALLBACKS = ["no_slot", "invalid", "unsolvable"]
 
 N_SOURCES = 6
 
@@ -100,6 +108,26 @@ class VecTrackEnv(VecEnv):
 
         self.fixed: list[Track | None] = [None] * n
 
+        self.fixed_scores: dict[int, tuple] = {}
+
+        self.dr_override: float | None = None
+
+        self.curriculum = None
+
+        self.tier_events: list[dict] = []
+
+        if cfg.source == "curriculum":
+            from trackforge.curriculum.phase_a import TierCurriculum
+
+            self.curriculum = TierCurriculum(cfg.curriculum, run_seed)
+
+        self.adversary = None
+
+        if cfg.source == "curriculum" and cfg.adversary.enabled:
+            from trackforge.curriculum.adversary import Adversary
+
+            self.adversary = Adversary(cfg.adversary, cfg, run_seed)
+
         self.state = {
             "phys": np.zeros((n, V.N_PHYS)),
             "veh": np.tile(self.nominal, (n, 1)),
@@ -120,6 +148,15 @@ class VecTrackEnv(VecEnv):
             "item_c": np.zeros(n, np.int64),
             "item_meta": np.zeros((n, 4)),
             "item_features": np.zeros((n, len(FEATURES))),
+            "items": np.zeros(n, ITEM_DTYPE),
+            "item_bucket": np.full(n, -1, np.int64),
+            "item_fresh": np.ones(n, np.int64),
+            "item_active": np.full(n, -1, np.int64),
+            "item_offsets": np.zeros((n, 8)),
+            "item_lam": np.zeros(n),
+            "item_key": np.full((n, 2), -1, np.int64),
+            "item_draw": np.zeros(n, np.int64),
+            "item_fallback": np.zeros(n, np.int64),
             "episodes": np.zeros(n, np.int64),
             "dr": np.ones((n, 3)),
             "env_steps": np.zeros(1, np.int64),
@@ -170,9 +207,7 @@ class VecTrackEnv(VecEnv):
             self.state[key] = value.copy()
 
         for i in range(self.num_envs):
-            item = self._streams().item(int(self.state["item_tier"][i]), i, int(self.state["item_c"][i]))
-
-            self._load_track(i, item_track(item, self.cfg.score_version))
+            self._load_track(i, self._item_track(i))
 
     def track_identity(self) -> list[dict]:
         out = []
@@ -231,6 +266,7 @@ class VecTrackEnv(VecEnv):
             self.dt,
             self.cfg.progress_clamp_v,
             self.cfg.grass_limit_s,
+            self.cfg.stall_limit_s,
         )
 
         st["env_steps"] += 1
@@ -267,6 +303,10 @@ class VecTrackEnv(VecEnv):
 
             infos[i]["episode_record"] = self._record(i, K.OUTCOMES[outcome[i]], bool(truncated))
 
+        if self.curriculum is not None:
+            for i in done_idx:
+                self._curriculum_record(int(i), infos[i]["episode_record"])
+
         if len(done_idx):
             self._new_episodes(done_idx)
 
@@ -285,7 +325,10 @@ class VecTrackEnv(VecEnv):
         if self.fixed[i] is not None:
             track = self.fixed[i]
 
-            ts = load_scorer(self.cfg.score_version).score(track)
+            if id(track) not in self.fixed_scores:
+                self.fixed_scores[id(track)] = (track, load_scorer(self.cfg.score_version).score(track))
+
+            ts = self.fixed_scores[id(track)][1]
 
             st["item_tier"][i] = -2
 
@@ -299,19 +342,42 @@ class VecTrackEnv(VecEnv):
 
             return
 
-        tier = self.stream_tier(i)
+        if self.curriculum is not None and self._phase_b_track(i):
+            return
 
-        slot = source_tier(tier)
+        if self.curriculum is not None:
+            choice = self.curriculum.choose(i, int(st["episodes"][i]))
 
-        c = int(st["counters"][i, slot])
+            tier = choice["tier"]
 
-        st["counters"][i, slot] += 1
+            st["item_bucket"][i] = choice["bucket"]
 
-        item = self._streams().item(tier, i, c)
+            st["item_active"][i] = choice["active"]
+
+            st["item_fresh"][i] = 2 if choice["forced"] else int(choice["fresh"])
+        else:
+            choice = None
+
+            tier = self.stream_tier(i)
+
+        if choice is not None and not choice["fresh"]:
+            item = choice["item"]
+
+            c = -1
+        else:
+            slot = source_tier(tier)
+
+            c = int(st["counters"][i, slot])
+
+            st["counters"][i, slot] += 1
+
+            item = self._streams().item(tier, i, c)
 
         st["item_tier"][i] = tier
 
         st["item_c"][i] = c
+
+        st["items"][i] = item
 
         st["item_meta"][i] = [item["difficulty"], item["tier"], item["t_star"], item["t_star0"]]
 
@@ -319,10 +385,104 @@ class VecTrackEnv(VecEnv):
 
         self._load_track(i, item_track(item, self.cfg.score_version))
 
+    def _item_track(self, i: int) -> Track:
+        st = self.state
+
+        offsets = st["item_offsets"][i] if st["item_bucket"][i] == GENERATOR else None
+
+        return item_track(st["items"][i], self.cfg.score_version, offsets)
+
+    def _phase_b_track(self, i: int) -> bool:
+        st = self.state
+
+        st["item_draw"][i] = 0
+
+        st["item_fallback"][i] = 0
+
+        st["item_lam"][i] = 0.0
+
+        st["item_key"][i] = -1
+
+        st["item_offsets"][i] = 0.0
+
+        if self.adversary is None or not self.adversary.active:
+            return False
+
+        rng = np.random.default_rng(np.random.SeedSequence([DRAW_TAG, self.run_seed, i, int(st["episodes"][i])]))
+
+        if rng.uniform() >= self.cfg.adversary.p_b:
+            return False
+
+        st["item_draw"][i] = 1
+
+        got = self.adversary.take()
+
+        if "key" in got:
+            st["item_key"][i] = [int(x) for x in got["key"].split(":")]
+
+            st["item_lam"][i] = got["lam"]
+
+        if "item" not in got:
+            st["item_fallback"][i] = FALLBACKS.index(got["fallback"]) + 1
+
+            return False
+
+        item = got["item"]
+
+        st["item_offsets"][i] = got["offsets"]
+
+        st["item_bucket"][i] = GENERATOR
+
+        st["item_active"][i] = self.curriculum.active
+
+        st["item_fresh"][i] = 1
+
+        st["item_tier"][i] = GENERATOR_TIER
+
+        st["item_c"][i] = -1
+
+        st["items"][i] = item
+
+        st["item_meta"][i] = [item["difficulty"], item["tier"], item["t_star"], item["t_star0"]]
+
+        st["item_features"][i] = item["features"]
+
+        self._load_track(i, self._item_track(i))
+
+        return True
+
+    def _curriculum_record(self, i: int, record: dict) -> None:
+        st = self.state
+
+        if st["item_bucket"][i] == GENERATOR:
+            key = st["item_key"][i]
+
+            self.adversary.outcome(f"{key[0]}:{key[1]}", record["outcome"] == "lap")
+
+            return
+
+        fresh = st["item_fresh"][i] != 0
+
+        event = self.curriculum.record(int(st["item_tier"][i]), int(st["item_bucket"][i]), bool(fresh), st["items"][i], record["outcome"] == "lap", self.global_step)
+
+        record["buffer"] = {"evicted": self.curriculum.evicted, "evicted_attempts": self.curriculum.evicted_attempts, "dropped": self.curriculum.dropped}
+
+        if event is not None:
+            self.tier_events.append(event)
+
+    @property
+    def active_tier(self) -> int:
+        return self.curriculum.active if self.curriculum is not None else 0
+
     def _randomize(self, i: int) -> None:
         st = self.state
 
-        frac = dr_fraction(self.cfg.domain_rand, self.global_step) if all(t is None for t in self.fixed) else 0.0
+        if self.dr_override is not None:
+            frac = self.dr_override
+        elif all(t is None for t in self.fixed):
+            frac = dr_fraction(self.cfg.domain_rand, self.global_step)
+        else:
+            frac = 0.0
 
         if frac <= 0.0:
             st["dr"][i] = 1.0
@@ -403,10 +563,7 @@ class VecTrackEnv(VecEnv):
             "offsets": None if not np.any(track.offsets) else track.offsets.tolist(),
             "score_version": self.cfg.score_version,
             "tier": int(tier),
-            "active_tier": None if item_tier < 0 else item_tier,
-            "source": "fixed" if item_tier == -2 else ("uniform" if item_tier == UNIFORM else "active"),
-            "fresh": item_tier != -2,
-            "lam": None,
+            **self._source_fields(i, item_tier),
             "stream": [item_tier, int(st["item_c"][i])],
             "difficulty": round(float(difficulty), 4),
             "features": {name: round(float(v), 6) for name, v in zip(FEATURES, st["item_features"][i], strict=True)},
@@ -438,7 +595,40 @@ class VecTrackEnv(VecEnv):
             },
         }
 
+    def _source_fields(self, i: int, item_tier: int) -> dict:
+        st = self.state
+
+        if self.curriculum is not None:
+            from trackforge.curriculum.phase_a import BUCKETS
+
+            bucket = int(st["item_bucket"][i])
+
+            out = {
+                "active_tier": int(st["item_active"][i]),
+                "source": "generator" if bucket == GENERATOR else BUCKETS[bucket],
+                "fresh": bool(st["item_fresh"][i] != 0),
+                "fresh_forced": bool(st["item_fresh"][i] == 2),
+                "lam": round(float(st["item_lam"][i]), 6) if st["item_key"][i, 0] >= 0 else None,
+            }
+
+            if self.adversary is not None:
+                out["phase_b_draw"] = bool(st["item_draw"][i])
+
+                out["phase_b_fallback"] = None if st["item_fallback"][i] == 0 else FALLBACKS[int(st["item_fallback"][i]) - 1]
+
+            return out
+
+        return {
+            "active_tier": None if item_tier < 0 else item_tier,
+            "source": "fixed" if item_tier == -2 else ("uniform" if item_tier == UNIFORM else "active"),
+            "fresh": item_tier != -2,
+            "lam": None,
+        }
+
     def close(self) -> None:
+        if self.adversary is not None:
+            self.adversary.close()
+
         if self.owns_streams and self.streams is not None:
             self.streams.close()
 
@@ -511,7 +701,7 @@ class TrackEnv(gym.Env):
         K.step_cars(
             st["actions"], st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"], st["comps"], st["outcome"],
             st["stats_min"], st["stats_max"], st["stats_sum"], st["stats_sq"], self.vec.lo, self.vec.hi,
-            *self.vec.bank.arrays(), self.cfg.substeps, self.vec.dt, self.cfg.progress_clamp_v, self.cfg.grass_limit_s,
+            *self.vec.bank.arrays(), self.cfg.substeps, self.vec.dt, self.cfg.progress_clamp_v, self.cfg.grass_limit_s, self.cfg.stall_limit_s,
         )
 
         st["env_steps"] += 1
@@ -524,7 +714,7 @@ class TrackEnv(gym.Env):
 
         outcome = int(st["outcome"][0])
 
-        terminated = outcome in (K.LAP, K.CRASH, K.GRASS_OUT)
+        terminated = outcome in (K.LAP, K.CRASH, K.GRASS_OUT, K.STALL)
 
         truncated = outcome == K.TIMEOUT
 

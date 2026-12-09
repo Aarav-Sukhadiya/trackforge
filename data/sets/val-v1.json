@@ -1,0 +1,32 @@
+{
+ "name": "val-v1",
+ "kind": "val",
+ "split": 4,
+ "score_version": 1,
+ "per_tier": 50,
+ "stream": [
+  50505
+ ],
+ "features": [
+  "turnscore",
+  "hairpins",
+  "chicanes",
+  "brake_after_straight",
+  "width_ratio",
+  "slow_fraction",
+  "lap_length"
+ ],
+ "param_names": [
+  "n_points",
+  "difficulty_exp",
+  "max_disp",
+  "min_interior_angle",
+  "min_dist",
+  "width",
+  "size"
+ ],
+ "git": {
+  "commit": "298dd90525ce59e8d50526a0597b23744f80557f",
+  "dirty": true
+ }
+}

@@ -212,6 +212,33 @@ def score_build_pool(
     typer.echo(json.dumps({"path": str(scorer.save()), "tier_counts": scorer.meta["tier_counts"], "skipped_seeds": scorer.meta["skipped_seeds"]}))
 
 
+@score_app.command("calibrate")
+def score_calibrate(
+    ckpt: Annotated[Path, typer.Option(help="The calibration agent's checkpoint (e.g. runs/uniform-calib-s3/best).")],
+    name: Annotated[str, typer.Option(help="Name of the result in data/calibration/.")],
+    n: Annotated[int, typer.Option(help="Calibration tracks (split 3); half fit the weights, half test them.")] = 1000,
+    attempts: Annotated[int, typer.Option(help="Attempts per track (stochastic policy, full domain randomization).")] = 8,
+):
+    """Attempt every calibration track several times with the calibration agent and store the failure counts."""
+    from trackforge.score.calibrate import run_calibration
+
+    typer.echo(json.dumps({"out": str(run_calibration(ckpt, name, n, attempts))}))
+
+
+@score_app.command("refit")
+def score_refit(
+    calibration: Annotated[str, typer.Option(help="Name of a `score calibrate` result.")],
+    version: Annotated[int, typer.Option(help="New score_version to write (never overwrites).")],
+    dry_run: Annotated[bool, typer.Option(help="Report the fit without writing the version.")] = False,
+):
+    """Fit non-negative weights on the smoothed logit of the failure rate, report Spearman rho on the other half, and save the new version."""
+    from trackforge.score.calibrate import build_version, calibration_report
+
+    report = calibration_report(calibration)[0] if dry_run else build_version(calibration, version)
+
+    typer.echo(json.dumps(report, indent=1))
+
+
 @score_app.command("sample")
 def score_sample(
     tier: Annotated[int, typer.Option(help="Tier 0-4.")],
@@ -283,10 +310,97 @@ def score_grid(
     typer.echo(json.dumps({"out": str(grid_figure(tracks, out, cols=per_tier))}))
 
 
-@app.command("eval")
-def eval_():
-    """Evaluate a checkpoint on the validation or held-out set (M5)."""
-    _not_yet("M5 (baseline + calibration)")
+eval_app = typer.Typer(no_args_is_help=True, help="Evaluation: frozen validation and held-out sets, checkpoint evals and the best pointer.")
+
+app.add_typer(eval_app, name="eval")
+
+
+@eval_app.command("build-set")
+def eval_build_set(
+    kind: Annotated[str, typer.Option(help="val (split 4) or heldout (split 1).")],
+    version: Annotated[int, typer.Option(help="score_version that tiers the set.")],
+    per_tier: Annotated[int, typer.Option(help="Tracks per tier.")] = 50,
+):
+    """Build and freeze an eval set as data/sets/<kind>-v<version>.npz (refuses to overwrite)."""
+    from trackforge.evals.sets import build_set
+
+    typer.echo(json.dumps({"out": str(build_set(kind, version, per_tier))}))
+
+
+@eval_app.command("run")
+def eval_run(
+    ckpt: Annotated[Path, typer.Option(help="Checkpoint or snapshot folder, run folder, or runs/<id>/best.")],
+    set_name: Annotated[str, typer.Option("--set", help="Validation set name, e.g. val-v2.")] = "val-v2",
+    quick: Annotated[bool, typer.Option(help="10 tracks per tier instead of all 50.")] = False,
+    per_track: Annotated[bool, typer.Option(help="Also print every track's result.")] = False,
+):
+    """Evaluate one checkpoint on a validation set (deterministic policy, nominal car, 1 lap per track)."""
+    from trackforge.evals.runner import evaluate
+    from trackforge.evals.sets import load_set
+
+    eval_set = load_set(set_name)
+
+    result = evaluate(ckpt, eval_set, eval_set.quick() if quick else None)
+
+    if not per_track:
+        result.pop("per_track")
+
+    typer.echo(json.dumps(result, indent=1))
+
+
+@eval_app.command("watch")
+def eval_watch(
+    run_dir: Path,
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set (default: the run's eval.set).")] = None,
+    pid: Annotated[int | None, typer.Option(help="Trainer pid: exit once it has gone and nothing is pending.")] = None,
+    once: Annotated[bool, typer.Option(help="Evaluate what is pending, then exit.")] = False,
+    threads: Annotated[int, typer.Option(help="CPU cores the eval process is pinned to.")] = 4,
+):
+    """The eval process: evaluates each 1M snapshot (quick, full every 5M and at the end) and moves runs/<id>/best."""
+    from trackforge.evals.watch import watch
+
+    watch(run_dir, set_name, pid, once, threads=threads)
+
+
+@eval_app.command("reeval")
+def eval_reeval(
+    run_dir: Path,
+    set_name: Annotated[str, typer.Option("--set", help="Validation set to re-evaluate on.")] = "val-v2",
+    threads: Annotated[int | None, typer.Option(help="Pin to this many cores (default: all).")] = None,
+):
+    """Re-evaluate a run's full-cadence snapshots on a new validation set and repoint best (the M5 runs after calibration)."""
+    from trackforge.evals.watch import reeval
+
+    typer.echo(json.dumps(reeval(run_dir, set_name, threads), indent=1))
+
+
+@eval_app.command("compare")
+def eval_compare(
+    run_dirs: list[Path],
+    which: Annotated[str, typer.Option(help="best (validation-chosen) or final checkpoint.")] = "best",
+):
+    """Compare arms on their stored held-out results: mean and std across seeds of T4 completion, per-tier completion and lap-time ratio."""
+    from trackforge.evals.compare import compare
+
+    typer.echo(json.dumps(compare(run_dirs, which), indent=1))
+
+
+@eval_app.command("heldout")
+def eval_heldout(
+    run_dir: Path,
+    set_name: Annotated[str, typer.Option("--set", help="Held-out set.")] = "heldout-v2",
+    reason: Annotated[str, typer.Option(help="Why held-out is used (logged), e.g. 'M6 exit'.")] = "",
+    force: Annotated[bool, typer.Option(help="Evaluate again although this run already has held-out results.")] = False,
+):
+    """Evaluate a finished run's final and validation-best checkpoints on the held-out set, once (results/heldout/)."""
+    from trackforge.evals.heldout import evaluate_heldout
+
+    try:
+        typer.echo(json.dumps(evaluate_heldout(run_dir, set_name, reason, force), indent=1))
+    except FileExistsError as error:
+        typer.echo(str(error), err=True)
+
+        raise typer.Exit(1) from None
 
 
 @app.command()
@@ -354,10 +468,61 @@ def events(
     typer.echo(json.dumps(new_events(run_dir, since, routine_steps), indent=1))
 
 
+@diag.command("diversity")
+def diag_diversity(
+    run_dir: Path,
+    n: Annotated[int, typer.Option(help="Most recent high-lambda Generator tracks to use.")] = 1000,
+    lam_min: Annotated[float, typer.Option(help="Only Generator tracks with lambda above this.")] = 0.5,
+):
+    """Phase B diversity metric: mean nearest-neighbour hardness distance of recent high-lambda Generator tracks over the same for random T3-T4 pool tracks (M7 exit: >= 0.5)."""
+    from trackforge.diag.diversity import diversity
+
+    typer.echo(json.dumps(diversity(run_dir, n, lam_min), indent=1))
+
+
 @diag.command("val-eval")
-def val_eval():
-    """Evaluate a checkpoint on the validation split in a separate process (M5)."""
-    _not_yet("M5 (validation set)")
+def val_eval(
+    run_dir: Path,
+    step: Annotated[str, typer.Option(help="Snapshot step, 'best' or 'latest'.")] = "best",
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set (default: the run's best pointer set, else eval.set).")] = None,
+    tier: Annotated[int | None, typer.Option(help="Only tracks of this tier.")] = None,
+    failures: Annotated[bool, typer.Option(help="Only tracks the policy failed.")] = False,
+):
+    """Per-track validation results for one checkpoint, for the diagnostics subagent (validation sets only)."""
+    from trackforge.ckpt import store
+    from trackforge.config import load_config
+    from trackforge.evals.runner import evaluate
+    from trackforge.evals.sets import load_set
+    from trackforge.evals.watch import candidates
+
+    cfg = load_config(run_dir / "config.yaml")
+
+    best = json.loads((run_dir / "best.json").read_text()) if (run_dir / "best.json").exists() else None
+
+    set_name = set_name or (best["set"] if best else cfg.eval.set)
+
+    eval_set = load_set(set_name)
+
+    steps = candidates(run_dir, cfg.train.total_timesteps)
+
+    if step == "best":
+        if best is None:
+            raise typer.BadParameter("the run has no best pointer yet; pass --step latest or a step")
+
+        path = run_dir / best["checkpoint"]
+    elif step == "latest":
+        path = steps[max(steps)]
+    else:
+        path = steps.get(int(step)) or run_dir / "ckpt" / "snapshots" / store.step_name(int(step))
+
+    indices = None if tier is None else [i for i in range(len(eval_set)) if eval_set.tier[i] == tier]
+
+    result = evaluate(path, eval_set, indices)
+
+    if failures:
+        result["per_track"] = [r for r in result["per_track"] if r["outcome"] != "lap"]
+
+    typer.echo(json.dumps(result, indent=1))
 
 
 

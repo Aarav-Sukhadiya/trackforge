@@ -63,6 +63,8 @@ class TrainerCallback(BaseCallback):
 
         self.first_boundary = True
 
+        self.tier_changed = False
+
     def _on_rollout_start(self) -> None:
         step = self.num_timesteps
 
@@ -84,14 +86,53 @@ class TrainerCallback(BaseCallback):
 
             raise GracefulStop(self.stop.reason)
 
+        if self.tier_changed and not first:
+            self.session.save(step, reason="tier_change")
+
+            self.tier_changed = False
+
         if step >= self.next_save and not first:
             self.session.save(step, reason="periodic")
 
             self.next_save = (step // self.every + 1) * self.every
 
+        self._phase_b(step)
+
         self.rollout_t0 = time.perf_counter()
 
         self.rollout_step0 = step
+
+    def _phase_b(self, step: int) -> None:
+        base = self.session.base
+
+        adversary = getattr(base, "adversary", None)
+
+        if adversary is None:
+            return
+
+        if not adversary.active:
+            reached_top = any(c["to"] == 4 for c in base.curriculum.changes) or base.curriculum.active == 4
+
+            at_budget = step >= self.session.cfg.env.adversary.start_frac * self.session.progress["planned_total"]
+
+            if reached_top or at_budget:
+                adversary.start(step)
+
+                log.info("phase_b_started", trigger="t4_promotion" if reached_top else "step_budget")
+
+        if not adversary.active:
+            return
+
+        update = adversary.update()
+
+        if update is not None:
+            for key, value in update.items():
+                self.logger.record(f"adversary/{key}", value)
+
+        for key, value in adversary.stats.items():
+            self.logger.record(f"adversary/{key}", value)
+
+        adversary.propose()
 
     def _on_step(self) -> bool:
         step = self.num_timesteps
@@ -118,6 +159,19 @@ class TrainerCallback(BaseCallback):
             self.session.episodes.write(line)
 
             self.batch.append(line)
+
+        events = getattr(self.session.base, "tier_events", None)
+
+        while events:
+            event = events.pop(0)
+
+            self.session.tier = event["to"]
+
+            set_step(step, self.session.tier)
+
+            self.tier_changed = True
+
+            log.info("tier_change", **event)
 
         return True
 

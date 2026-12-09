@@ -1,5 +1,8 @@
+import ctypes
 import multiprocessing
 import os
+import signal
+import sys
 from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
@@ -11,6 +14,14 @@ from trackforge.gen.track import Track
 from trackforge.score.features import FEATURES
 from trackforge.score.sample import SEED_RANGE, sample
 from trackforge.score.scorer import REPO, load_scorer
+
+PR_SET_PDEATHSIG = 1
+
+
+def die_with_parent() -> None:
+    if sys.platform == "linux":
+        ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+
 
 TRAINING_SPLIT = 0
 
@@ -87,10 +98,13 @@ def make_item(version: int, tier: int, env: int, c: int) -> np.void:
     return item
 
 
-def item_track(item, version: int) -> Track:
+def item_track(item, version: int, offsets: np.ndarray | None = None) -> Track:
     params = TrackParams.from_dict(dict(zip(PARAM_NAMES, item["params"].tolist(), strict=True)))
 
-    track = generate(int(item["seed"]), params, TRAINING_SPLIT, car=load_scorer(version).car)
+    if offsets is None:
+        track = generate(int(item["seed"]), params, TRAINING_SPLIT, car=load_scorer(version).car)
+    else:
+        track = generate(int(item["seed"]), params, TRAINING_SPLIT, np.asarray(offsets, float), car=load_scorer(version).car, reseed=False)
 
     track.difficulty = float(item["difficulty"])
 
@@ -138,7 +152,7 @@ class TrackStreams:
 
         ctx = multiprocessing.get_context("spawn")
 
-        self.pool = ProcessPoolExecutor(workers, mp_context=ctx) if workers > 0 else None
+        self.pool = ProcessPoolExecutor(workers, mp_context=ctx, initializer=die_with_parent) if workers > 0 else None
 
     def item(self, tier: int, env: int, c: int) -> np.void:
         chunk = c // CHUNK

@@ -219,9 +219,33 @@ def episode_summary(episodes: list[dict]) -> dict:
 
 
 def latest_evals(run_dir: Path) -> dict | None:
-    files = sorted((run_dir / "evals").glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else -1)
+    out = {}
 
-    return json.loads(files[-1].read_text()) if files else None
+    for folder in sorted(p for p in (run_dir / "evals").glob("*") if p.is_dir()):
+        if folder.name.startswith("heldout"):
+            continue
+
+        files = sorted(folder.glob("*.json"))
+
+        if not files:
+            continue
+
+        evals = [json.loads(p.read_text()) for p in files]
+
+        full = [e for e in evals if e["kind"] == "full"]
+
+        out[folder.name] = {
+            "latest": {k: evals[-1][k] for k in ("step", "kind", "summary")},
+            "latest_full": {k: full[-1][k] for k in ("step", "summary")} if full else None,
+            "history": [{"step": e["step"], "kind": e["kind"], "t4_completion": e["summary"]["t4_completion"], "mean_tier_completion": e["summary"]["mean_tier_completion"]} for e in evals],
+        }
+
+    best = run_dir / "best.json"
+
+    if best.exists():
+        out["best"] = json.loads(best.read_text())
+
+    return out or None
 
 
 def export(run_dir: Path) -> Path:

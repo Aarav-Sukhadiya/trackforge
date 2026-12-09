@@ -1,0 +1,15 @@
+name: uniform-calib
+seed: 3
+env:
+  kind: track
+  n_envs: 32
+  source: uniform
+  score_version: 1
+train:
+  total_timesteps: 50_000_000
+  device: cuda
+ckpt:
+  every_steps: 1_000_000
+eval:
+  enabled: true
+  set: val-v1

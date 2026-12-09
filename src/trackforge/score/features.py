@@ -18,7 +18,11 @@ SLOW = 0.5
 
 FEATURES = ["turnscore", "hairpins", "chicanes", "brake_after_straight", "width_ratio", "slow_fraction", "lap_length"]
 
-DIRECTIONS = {"turnscore": 1, "hairpins": 1, "chicanes": 1, "brake_after_straight": 1, "width_ratio": -1, "slow_fraction": 1, "lap_length": 1}
+EXTRA_FEATURES = ["min_radius", "max_dkappa"]
+
+ALL_FEATURES = FEATURES + EXTRA_FEATURES
+
+DIRECTIONS = {"turnscore": 1, "hairpins": 1, "chicanes": 1, "brake_after_straight": 1, "width_ratio": -1, "slow_fraction": 1, "lap_length": 1, "min_radius": -1, "max_dkappa": 1}
 
 
 @dataclass
@@ -135,3 +139,13 @@ def compute_features(kappa: np.ndarray, v: np.ndarray, length: float, width: flo
     }
 
     return features, turns
+
+
+def extra_features(kappa: np.ndarray, length: float) -> dict:
+    ds = length / len(kappa)
+
+    k = np.abs(kappa)
+
+    step = np.abs(np.diff(np.concatenate([kappa, kappa[:1]])))
+
+    return {"min_radius": float(1.0 / k.max()), "max_dkappa": float(step.max() / ds)}

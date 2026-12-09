@@ -219,7 +219,7 @@ def test_reward_is_the_weighted_sum_of_logged_components():
 
 
 def test_driving_backwards_across_the_start_line_earns_nothing():
-    env = fixed_env(track=MID_STRAIGHT)
+    env = fixed_env(track=MID_STRAIGHT, stall_limit_s=0.0)
 
     place(env, 0, 60, 0.0, 0.0, backwards=True)
 
@@ -232,6 +232,34 @@ def test_driving_backwards_across_the_start_line_earns_nothing():
     assert ef[K.S_MAX] == pytest.approx(MID_STRAIGHT.s[60]) and comps[:, 0].sum() == 0.0
 
     assert env.state["ei"][0, K.CLAMP_HITS] == 0
+
+
+def test_standing_still_ends_as_a_stall_with_the_crash_penalty():
+    env = fixed_env(track=OVAL)
+
+    comps, records = drive(env, [0.0, -1.0], 200)
+
+    assert len(records) == 1
+
+    rec = records[0]
+
+    assert rec["outcome"] == "stall" and rec["termination"] == "terminated"
+
+    assert rec["steps"] == 151
+
+    assert comps[:, 6].sum() == -1.0
+
+
+def test_stall_timer_resets_on_new_progress():
+    env = fixed_env(track=OVAL)
+
+    comps, records = drive(env, [0.0, -1.0], 120)
+
+    comps, records = drive(env, [0.0, 0.5], 60)
+
+    assert not records
+
+    assert env.state["ef"][0, K.STALL_T] == 0.0
 
 
 @pytest.mark.parametrize("backwards", [False, True])
