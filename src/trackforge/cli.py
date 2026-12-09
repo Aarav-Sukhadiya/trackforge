@@ -16,7 +16,11 @@ gen = typer.Typer(no_args_is_help=True, help="Track generator: single tracks, gr
 
 app.add_typer(diag, name="diag")
 
+score_app = typer.Typer(no_args_is_help=True, help="Difficulty scoring: speed profile, features, tiers and tier sampling.")
+
 app.add_typer(gen, name="gen")
+
+app.add_typer(score_app, name="score")
 
 
 def _not_yet(milestone: str) -> None:
@@ -167,10 +171,116 @@ def gen_bench(
     typer.echo(json.dumps(result, indent=1))
 
 
-@app.command()
-def score():
-    """Score tracks for difficulty (M2)."""
-    _not_yet("M2 (scorer)")
+@score_app.command("track")
+def score_track(
+    seed: Annotated[int | None, typer.Option(help="Generate this seed and score it.")] = None,
+    split: Annotated[int, typer.Option(help="Seed space.")] = 0,
+    t: Annotated[float | None, typer.Option(help="Difficulty of the params from 0 to 1.")] = None,
+    npz: Annotated[Path | None, typer.Option(help="Score a saved track instead.")] = None,
+    version: Annotated[int | None, typer.Option(help="score_version (default: current).")] = None,
+):
+    """Score one track: difficulty, tier, features, T* and T*0."""
+    from trackforge.gen.generate import generate
+    from trackforge.gen.track import Track
+    from trackforge.score.scorer import CURRENT_VERSION, load_scorer
+
+    if (seed is None) == (npz is None):
+        raise typer.BadParameter("give exactly one of --seed or --npz")
+
+    track = Track.load(npz) if npz else generate(seed, _params(t, None), split)
+
+    result = load_scorer(version or CURRENT_VERSION).score(track)
+
+    typer.echo(json.dumps({"split": track.split, "seed": track.seed, "length_m": round(track.length, 1), **result.to_dict()}, indent=1))
+
+
+@score_app.command("build-pool")
+def score_build_pool(
+    version: Annotated[int, typer.Option(help="score_version to write.")],
+    n: Annotated[int, typer.Option(help="Reference-pool size.")] = 10_000,
+    force: Annotated[bool, typer.Option(help="Overwrite an existing version.")] = False,
+):
+    """Build and freeze the reference pool (split 2) with equal weights."""
+    from trackforge.score.pool import build_pool
+    from trackforge.score.scorer import SCORES_DIR
+
+    if (SCORES_DIR / f"v{version}.npz").exists() and not force:
+        raise typer.BadParameter(f"score_version {version} exists; changing it re-tiers every track, so write a new version or pass --force")
+
+    scorer = build_pool(n, version, progress=lambda k, secs: typer.echo(f"{k} tracks, {secs:.0f} s", err=True))
+
+    typer.echo(json.dumps({"path": str(scorer.save()), "tier_counts": scorer.meta["tier_counts"], "skipped_seeds": scorer.meta["skipped_seeds"]}))
+
+
+@score_app.command("sample")
+def score_sample(
+    tier: Annotated[int, typer.Option(help="Tier 0-4.")],
+    split: Annotated[int, typer.Option(help="Seed space to draw from.")] = 0,
+    count: Annotated[int, typer.Option(help="Tracks to sample.")] = 5,
+    stream: Annotated[int, typer.Option(help="Stream id; (split, tier, stream, index) fixes each track.")] = 0,
+    out_dir: Annotated[Path | None, typer.Option(help="Save the tracks as .npz here.")] = None,
+):
+    """Sample tracks in a tier band by rejection sampling over a fixed prior."""
+    from trackforge.score.sample import sample
+    from trackforge.score.scorer import load_scorer
+
+    scorer = load_scorer()
+
+    for index in range(count):
+        result = sample(scorer, tier, split, (stream,), index)
+
+        line = {"index": index, "seed": result.track.seed, "difficulty": round(result.score.difficulty, 2), "tries": result.tries, "length_m": round(result.track.length, 1)}
+
+        if out_dir:
+            out_dir.mkdir(parents=True, exist_ok=True)
+
+            path = out_dir / f"t{tier}-s{split}-{stream}-{index}.npz"
+
+            result.track.save(path)
+
+            line["path"] = str(path)
+
+        typer.echo(json.dumps(line))
+
+
+@score_app.command("acceptance")
+def score_acceptance(
+    n: Annotated[int, typer.Option(help="Samples per tier.")] = 200,
+    split: Annotated[int, typer.Option(help="Seed space.")] = 0,
+):
+    """Rejection-sampling acceptance per tier (the M2 exit metric)."""
+    from trackforge.score.sample import acceptance
+    from trackforge.score.scorer import load_scorer
+
+    scorer = load_scorer()
+
+    rows = [acceptance(scorer, tier, split, n) for tier in range(5)]
+
+    typer.echo(json.dumps({"score_version": scorer.version, "per_tier": rows}, indent=1))
+
+
+@score_app.command("grid")
+def score_grid(
+    out: Annotated[Path, typer.Option(help="PNG to write.")] = Path("tiers-grid.png"),
+    per_tier: Annotated[int, typer.Option(help="Tracks per tier (one row each).")] = 5,
+    split: Annotated[int, typer.Option(help="Seed space.")] = 0,
+):
+    """Draw sampled tracks, one row per tier."""
+    from trackforge.gen.plot import grid_figure
+    from trackforge.score.sample import sample
+    from trackforge.score.scorer import load_scorer
+
+    scorer = load_scorer()
+
+    tracks = []
+
+    for tier in range(5):
+        for index in range(per_tier):
+            r = sample(scorer, tier, split, (7,), index)
+
+            tracks.append((r.track, f"T{tier} · D {r.score.difficulty:.0f} · {r.track.length:.0f} m · w {r.track.width:.1f} m"))
+
+    typer.echo(json.dumps({"out": str(grid_figure(tracks, out, cols=per_tier))}))
 
 
 @app.command("eval")

@@ -19,9 +19,9 @@ class TrackParams:
 
     @classmethod
     def from_dict(cls, data: dict) -> "TrackParams":
-        names = {f.name for f in fields(cls)}
+        types = {f.name: (int if f.type in (int, "int") else float) for f in fields(cls)}
 
-        return cls(**{k: v for k, v in data.items() if k in names})
+        return cls(**{k: types[k](v) for k, v in data.items() if k in types})
 
     def vector(self) -> np.ndarray:
         return np.array([getattr(self, f.name) for f in fields(self)], float)

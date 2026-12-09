@@ -12,6 +12,7 @@ mu_grass: 0.45
 brake_bias: 0.6
 drag_area: 0.75
 downforce_area: 1.8
+downforce_front: 0.45
 air_density: 1.225
 power_kw: 400.0
 v_top: 80.0

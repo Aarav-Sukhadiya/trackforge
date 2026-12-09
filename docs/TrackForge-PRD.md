@@ -114,7 +114,7 @@ a_{\text{accel}} \le \min\!\big(a_{\text{engine}}(v),\ \mu\, g_{\text{eff}}(v)\,
 a_{\text{brake}} \le \phi \cdot a_{\text{lock}}(v) + \frac{F_{\text{drag}}(v)}{m}
 ```
 
-Here φ is the grip left over after cornering, f\_rear is the rear-axle load share (the car is rear-wheel drive) and g\_eff includes downforce.
+Here φ is the grip left over after cornering, f\_rear is the rear-axle load share (the car is rear-wheel drive) and g\_eff includes downforce. As implemented (M2), a\_engine(v) is P/(m·max(v, 1 m/s)) and drag is subtracted after taking the minimum, so the net acceleration is min(a\_engine, grip term) − F\_drag/m: when grip is the limit, drag still slows the car. A consequence: on a constant-radius corner at the lateral limit (φ = 0) the profile settles about 0.1% below v\_lim, because no grip is left to hold speed against drag. The formulas live once, in `physics/limits.py`, for the scorer and the simulator.
 
 **Braking is limited by axle lock-up, not by total grip.** The car has no ABS and a fixed front/rear brake bias β = 0.6. So the most it can brake is when the *first* axle locks, which is less than μ·g\_eff. Under deceleration a, load moves forward by (h/L)·a per unit mass (CoG height h, wheelbase L). With n\_f(v) and n\_r(v) the front and rear normal load per unit mass at zero deceleration, including each axle's share of downforce:
 
@@ -187,6 +187,8 @@ The v1 weights are equal. In milestone M5 they are refit against a reference age
 - Training, validation and held-out tracks are drawn from the same distribution.
 
 Because pool params already scored in the tier, acceptance should stay above 30%. M2 measures this.
+
+**Measured in M2** (`trackforge score acceptance --n 300`, `score_version` 1): T0 39%, T1 24%, T2 25%, T3 25%, T4 37%. The middle tiers miss the 30% target. The assumption behind it does not hold for this generator: for fixed params, the seed alone moves D with a standard deviation of about 22 points, wider than a 20-point band, so even the best params land in T2 only about 30% of the time. A prior weighted by each pool track's neighbourhood in parameter space was tried and barely helped the middle tiers (T1 29%, T2 25%, T3 26%), so the plain prior is kept. The cost is about 4 candidates of about 2.5 ms each per sampled track. Also measured: the GT car's top speed on generated laps is 34–51 m/s (5th–95th percentile), so `slow_fraction` (< 0.5 × v\_top = 40 m/s) is near 1 on half the pool and `brake_after_straight` fires on 12% of tracks; the M5 refit decides how much they count.
 
 ## Curriculum and adversarial generation
 
