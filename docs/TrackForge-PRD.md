@@ -418,6 +418,23 @@ One physics core, two ways to run it. Headless is for training and runs as fast 
 - A test runs the same seed and action sequence in both modes and asserts identical car trajectories. In CI it runs the head-mode stepping loop with drawing stubbed out. Because the renderer only reads state, this still tests the code path that could drift.
 - Eval videos during training are rendered by a separate process from saved checkpoints, so drawing never slows training. That process, like CI, has no display. It renders offscreen into a raylib `RenderTexture` in a hidden window (`FLAG_WINDOW_HIDDEN`), under Xvfb with Mesa where no GPU display exists. It records at a fixed timestep (frame k shows physics time k/60 s), not in real time, so videos never drop frames. MSAA does not apply to a `RenderTexture2D`, so offscreen frames are drawn at 2× resolution and downscaled for anti-aliasing. The read-back image is upside down (OpenGL's origin is bottom-left), so it is flipped vertically before being piped to ffmpeg.
 
+**M4 as built: decisions and measurements.** A frame from `trackforge demo --tier 4 --seed 42` is in `docs/images/m4-head-mode.png`.
+
+- **The head-mode loop is `render/session.py` (`HeadSession`), which never imports `pyray`.** It accumulates real frame time × the speed factor (0.25×–4×) and, for each full 1/30 s, asks the driver for an action and calls the same `VecTrackEnv.step` as training: one kernel call, 4 substeps at 120 Hz. Rendering interpolates position and heading between the last two control-step states (not substeps), and never across an episode reset. A frame runs at most 16 control steps; any further backlog is dropped, so a stall slows the demo instead of fast-forwarding it.
+- **Drivers:** the trained policy (deterministic), the hand-written controller (the default without `--ckpt`), the keyboard or a gamepad, and a scripted action list used by the parity test. `--ckpt runs/<id>/best` falls back to the run's latest checkpoint until M5 writes `best` pointers. Policies trained on the dummy env are refused.
+- **Demo tracks** come from the validation split (4) on a dedicated stream, `sample(tier, split=4, stream=(424242,), index=--seed)`, so they are never training tracks; `--npz` drives a saved track.
+- **Drawing.** The track is uploaded once as GPU meshes and drawn with a top-down orthographic `Camera3D`: mown-grass stripes, the 5 m run-off band, procedurally textured asphalt, red/white kerbs from `Track.surface` (2 m blocks over the outer 1.5 m, matching the physics), edge lines, a chequered start line, and the reference-speed line (red = slowest point of that track, green = fastest). Skid marks are a dynamic mesh fed from wheel slip (slip ratio > 0.15 or slip angle > 0.14 rad); tyre smoke is particles. The renderer reads `HeadSession` snapshots only.
+- **Recording** (`trackforge demo --record out.mp4`) uses a hidden window, renders into a 2× `RenderTexture`, and pipes RGBA to ffmpeg, which flips the frame (`vflip`) and downscales it with area filtering. Frame k shows physics time k/60 s exactly.
+
+Measured:
+
+| Check | Result |
+| --- | --- |
+| Frame time, hidden window with 4× MSAA, controller driving, T4 track (`trackforge demo --bench 1800`) | 0.6 ms mean, 1.5 ms p99, 0 of 1,770 frames over 16.7 ms at 1280×720 and at 1920×1080 (about 1,700 FPS of headroom) |
+| Head/headless parity (`tests/test_head_mode.py`) | A full lap plus the episode reset is bit-identical between plain stepping and the head loop driven with random frame times (1/144 to 1/4 s), speed changes, pause and single-step, with drawing stubbed out |
+| Offscreen recording | 240 frames for 4 s of physics; trajectory bit-identical to headless; runs in CI under Xvfb with Mesa |
+| Offscreen recording speed | About 24 ms per 1280×720 frame (2× render, readback and x264), about 1.5× slower than real time; fine for a separate eval process |
+
 ## Training and evaluation
 
 The baseline is PPO with 32 parallel environments and a small MLP. A full run of 50M steps should fit in one overnight session on a single laptop.

@@ -290,9 +290,36 @@ def eval_():
 
 
 @app.command()
-def demo():
-    """Head mode: watch or record the agent (M4)."""
-    _not_yet("M4 (head mode)")
+def demo(
+    ckpt: Annotated[Path | None, typer.Option(help="Checkpoint, run folder or runs/<id>/best (falls back to the latest checkpoint).")] = None,
+    driver: Annotated[str | None, typer.Option(help="policy, controller or keyboard (default: policy with --ckpt, else controller).")] = None,
+    tier: Annotated[int, typer.Option(help="Tier of the demo track (validation split, demo stream).")] = 2,
+    seed: Annotated[int, typer.Option(help="Index of the demo track within the tier.")] = 0,
+    npz: Annotated[Path | None, typer.Option(help="Drive a saved track instead.")] = None,
+    record: Annotated[Path | None, typer.Option(help="Render offscreen at a fixed timestep to this MP4 instead of opening a window.")] = None,
+    seconds: Annotated[float, typer.Option(help="Maximum video length when recording.")] = 120.0,
+    laps: Annotated[int, typer.Option(help="Stop recording one second after this many episodes end.")] = 1,
+    width: Annotated[int, typer.Option(help="Window or video width.")] = 1280,
+    height: Annotated[int, typer.Option(help="Window or video height.")] = 720,
+    bench: Annotated[int, typer.Option(help="Time this many frames in a hidden window (the M4 60 FPS check) instead.")] = 0,
+):
+    """Head mode: watch, drive or record a car on a track (raylib, 60 FPS)."""
+    from trackforge.render.demo import build_session
+
+    session, labels = build_session(driver or ("policy" if ckpt else "controller"), tier, seed, npz, ckpt)
+
+    from trackforge.render.app import HELP, App
+
+    app = App(session, width, height, {**labels, "help": None if record else HELP})
+
+    if bench:
+        typer.echo(json.dumps(app.bench(bench)))
+    elif record:
+        typer.echo(json.dumps(app.record(str(record), seconds, laps)))
+    else:
+        app.run()
+
+        typer.echo(json.dumps(app.stats))
 
 
 @diag.command()

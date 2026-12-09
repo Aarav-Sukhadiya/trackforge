@@ -1,8 +1,8 @@
 {
   ".github/workflows/ci.yml": {
-    "mtime": 1796823748.5302427,
-    "seen": 1796823946.521079,
-    "ast_hash": "aa09cf3cf1e4a083b75a0c5fae0715f6",
+    "mtime": 1796825539.0541925,
+    "seen": 1796825612.7624128,
+    "ast_hash": "51b347b4871bcbde8971617f8421f24e",
     "semantic_hash": ""
   },
   ".github/workflows/nightly.yml": {
@@ -36,9 +36,9 @@
     "semantic_hash": ""
   },
   "pyproject.toml": {
-    "mtime": 1796818415.549778,
-    "seen": 1796820102.8174033,
-    "ast_hash": "7dd260f6153184d728413842cbee8c01",
+    "mtime": 1796825539.0546718,
+    "seen": 1796825612.7624261,
+    "ast_hash": "e5e9d86fcc14396ebcfc217065c10ea1",
     "semantic_hash": ""
   },
   "src/trackforge/__init__.py": {
@@ -60,9 +60,9 @@
     "semantic_hash": ""
   },
   "src/trackforge/cli.py": {
-    "mtime": 1796823252.2581363,
-    "seen": 1796823946.5210981,
-    "ast_hash": "fe34b9262f11261b9b1058ca77b1882a",
+    "mtime": 1796825539.0546718,
+    "seen": 1796825612.7624297,
+    "ast_hash": "2e4ce8b3e8e4352683095ec74b58407a",
     "semantic_hash": ""
   },
   "src/trackforge/config.py": {
@@ -210,9 +210,9 @@
     "semantic_hash": ""
   },
   "tests/test_resume_determinism.py": {
-    "mtime": 1796823143.528648,
-    "seen": 1796823946.5211418,
-    "ast_hash": "c2067baa1f8eb9005149fee06b36a205",
+    "mtime": 1796825539.0546718,
+    "seen": 1796825612.7624767,
+    "ast_hash": "0e8cf5957185749ef2dcdb10beea643a",
     "semantic_hash": ""
   },
   "tests/test_training_and_diag.py": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796823931.8987591,
-    "seen": 1796823946.5211477,
-    "ast_hash": "027012cafa075828760999f0b18e52b1",
+    "mtime": 1796825611.8893423,
+    "seen": 1796825612.7624817,
+    "ast_hash": "1603cae5b7bf5cb5da467083f146e222",
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD-original.md": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD.md": {
-    "mtime": 1796823909.153211,
-    "seen": 1796823946.5211496,
-    "ast_hash": "162a28eec823eb1b3ee59bdc29661835",
+    "mtime": 1796825611.8872507,
+    "seen": 1796825612.7624831,
+    "ast_hash": "01e142468060094a04d63b4950892894",
     "semantic_hash": ""
   },
   ".claude/settings.json": {
@@ -447,6 +447,54 @@
     "mtime": 1796823466.8950124,
     "seen": 1796823946.521144,
     "ast_hash": "cb1642a98f19be914a222461b50267c8",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/app.py": {
+    "mtime": 1796825542.2252917,
+    "seen": 1796825612.7624545,
+    "ast_hash": "737f8b56150709a21ff61511fd039be9",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/demo.py": {
+    "mtime": 1796825542.2242918,
+    "seen": 1796825612.7624552,
+    "ast_hash": "158893d4233e10bc9467f594217bb1f0",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/hud.py": {
+    "mtime": 1796825548.4269018,
+    "seen": 1796825612.7624562,
+    "ast_hash": "c6ac5f20881b31820037e1353803e915",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/scene.py": {
+    "mtime": 1796824837.1096275,
+    "seen": 1796825612.762457,
+    "ast_hash": "1a4415298c697fb847a0165ed498edf8",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/session.py": {
+    "mtime": 1796824924.56972,
+    "seen": 1796825612.7624574,
+    "ast_hash": "02caac3c2048332ce54f4ff6b559371d",
+    "semantic_hash": ""
+  },
+  "src/trackforge/render/video.py": {
+    "mtime": 1796824576.527634,
+    "seen": 1796825612.762458,
+    "ast_hash": "15c18497acc751464a4a6cbbd3c7c8ac",
+    "semantic_hash": ""
+  },
+  "tests/test_head_mode.py": {
+    "mtime": 1796825548.428391,
+    "seen": 1796825612.7624745,
+    "ast_hash": "db01f73d99209bff8226e1af713bde44",
+    "semantic_hash": ""
+  },
+  "docs/images/m4-head-mode.png": {
+    "mtime": 1796825600.7746193,
+    "seen": 1796825612.7624857,
+    "ast_hash": "eed8d8d791e456f0efb0b73aba8deeff",
     "semantic_hash": ""
   }
 }

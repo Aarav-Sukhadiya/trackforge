@@ -20,6 +20,9 @@ jobs:
       - name: Install
         run: uv sync --locked --python 3.12
 
+      - name: Install Xvfb and Mesa (head mode renders offscreen, no GPU)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 ffmpeg
+
       - name: Tests (including the 2-rollout resume determinism test)
         run: uv run pytest -v
 
@@ -38,6 +41,12 @@ jobs:
       - name: Simulator benchmark (raw and end-to-end PPO)
         run: uv run trackforge env bench --sb3 --rollouts 2
 
+      - name: Head mode under Xvfb (offscreen recording is fixed-timestep and read-only)
+        run: xvfb-run -a -s "-screen 0 1280x720x24" uv run pytest tests/test_head_mode.py -v
+
+      - name: Demo video (controller, 10 s)
+        run: xvfb-run -a -s "-screen 0 1280x720x24" uv run trackforge demo --tier 2 --seed 0 --record runs/demo.mp4 --seconds 10 --laps 5
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,4 +56,5 @@ jobs:
             runs/smoke/config.yaml
             runs/track-smoke/logs
             runs/track-smoke/config.yaml
+            runs/demo.mp4
           if-no-files-found: ignore
