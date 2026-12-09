@@ -98,7 +98,14 @@ def test_sigterm_in_first_rollout_then_resume_is_identical(tmp_path):
 
     log = tmp_path / "cut" / "logs" / "train.jsonl"
 
-    wait_for_event(log, "training_started", proc)
+    episodes = tmp_path / "cut" / "logs" / "episodes.jsonl"
+
+    deadline = time.time() + 300
+
+    while not (episodes.exists() and episodes.stat().st_size > 0):
+        assert proc.poll() is None and time.time() < deadline, "no episode was logged in the first rollout"
+
+        time.sleep(0.02)
 
     assert kill(proc, signal.SIGTERM) == 0
 
