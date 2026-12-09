@@ -1,0 +1,154 @@
+import hashlib
+import json
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RewardConfig(Strict):
+    progress: float = 0.01
+    time: float = 0.01
+    steer: float = 0.05
+    off_track: float = 0.05
+    grass: float = 0.5
+    cut: float = 0.02
+    crash: float = 5.0
+    lap_bonus: float = 10.0
+
+
+class DebugConfig(Strict):
+    drop_reward_component: str | None = None
+    nan_reward_after_steps: int | None = None
+
+
+class EnvConfig(Strict):
+    kind: Literal["dummy"] = "dummy"
+    n_envs: int = 32
+    control_hz: float = 30.0
+    track_length: tuple[float, float] = (600.0, 1200.0)
+    track_width: tuple[float, float] = (10.0, 14.0)
+    v_max: float = 70.0
+    time_limit_factor: float = 2.5
+    grass_limit_s: float = 2.0
+    reward: RewardConfig = RewardConfig()
+    debug: DebugConfig = DebugConfig()
+
+
+class TrainConfig(Strict):
+    algo: Literal["ppo"] = "ppo"
+    total_timesteps: int = 50_000_000
+    n_steps: int = 1024
+    batch_size: int = 4096
+    n_epochs: int = 10
+    gamma: float = 0.995
+    gae_lambda: float = 0.95
+    learning_rate: float = 3e-4
+    lr_schedule: Literal["linear", "constant"] = "linear"
+    clip_range: float = 0.2
+    ent_coef: float = 0.0
+    net_arch: list[int] = [256, 256]
+    device: str = "cpu"
+    torch_threads: int = 4
+    deterministic: bool = True
+
+
+class CkptConfig(Strict):
+    every_steps: int = 1_000_000
+    keep_last: int = 3
+    keep_every_steps: int = 10_000_000
+    snapshots: bool = True
+
+
+class LoggingConfig(Strict):
+    level: str = "INFO"
+    module_levels: dict[str, str] = {}
+    console: bool = True
+
+
+class TelemetryConfig(Strict):
+    tensorboard: bool = True
+    system_metrics: bool = True
+    steps_per_s_window_min: float = 5.0
+
+
+class EvalConfig(Strict):
+    quick_every_steps: int = 1_000_000
+    full_every_steps: int = 5_000_000
+
+
+class DiagnosticsConfig(Strict):
+    enabled: bool = True
+    reward_rel_tol: float = 1e-6
+    zero_variance_min_steps: int = 10_000
+
+
+class RunConfig(Strict):
+    name: str = "run"
+    seed: int = 0
+    runs_dir: str = "runs"
+    env: EnvConfig = EnvConfig()
+    train: TrainConfig = TrainConfig()
+    ckpt: CkptConfig = CkptConfig()
+    logging: LoggingConfig = LoggingConfig()
+    telemetry: TelemetryConfig = TelemetryConfig()
+    eval: EvalConfig = EvalConfig()
+    diagnostics: DiagnosticsConfig = DiagnosticsConfig()
+
+
+UNHASHED = {"logging", "telemetry", "eval", "diagnostics", "runs_dir"}
+
+
+def load_config(path: str | Path, overrides: dict | None = None) -> RunConfig:
+    data = yaml.safe_load(Path(path).read_text()) or {}
+
+    for dotted, value in (overrides or {}).items():
+        node = data
+
+        *parents, leaf = dotted.split(".")
+
+        for key in parents:
+            node = node.setdefault(key, {})
+
+        node[leaf] = value
+
+    return RunConfig.model_validate(data)
+
+
+def save_config(cfg: RunConfig, path: str | Path) -> None:
+    Path(path).write_text(yaml.safe_dump(cfg.model_dump(mode="json"), sort_keys=False))
+
+
+def config_hash(cfg: RunConfig) -> str:
+    data = cfg.model_dump(mode="json", exclude=UNHASHED)
+
+    blob = json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def config_diff(a: RunConfig, b: RunConfig) -> list[str]:
+    left = _flatten(a.model_dump(mode="json", exclude=UNHASHED))
+
+    right = _flatten(b.model_dump(mode="json", exclude=UNHASHED))
+
+    return sorted(k for k in left.keys() | right.keys() if left.get(k) != right.get(k))
+
+
+def _flatten(data: dict, prefix: str = "") -> dict:
+    out = {}
+
+    for key, value in data.items():
+        name = f"{prefix}{key}"
+
+        if isinstance(value, dict):
+            out.update(_flatten(value, name + "."))
+        else:
+            out[name] = value
+
+    return out

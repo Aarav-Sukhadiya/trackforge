@@ -1,0 +1,26 @@
+name: Nightly determinism
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+jobs:
+  determinism-2m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      NUMBA_DISABLE_INTEL_SVML: "1"
+      TRACKFORGE_NIGHTLY_STEPS: "2000000"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked --python 3.12
+
+      - name: 2M-step run vs killed at a random step and resumed
+        run: uv run pytest -v -m slow tests/test_resume_determinism.py

@@ -3,5 +3,9 @@ node_modules/
 venv/
 __pycache__/
 *.pyc
-graphify-out/
 .env
+.pytest_cache/
+runs/
+cache/
+results/heldout/
+graphify-out/cache/

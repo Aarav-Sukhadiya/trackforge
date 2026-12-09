@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NUMBA_DISABLE_INTEL_SVML: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked --python 3.12
+
+      - name: Tests (including the 2-rollout resume determinism test)
+        run: uv run pytest -v
+
+      - name: Smoke training (50,000 steps, headless)
+        run: uv run trackforge train --config configs/train/smoke.yaml --run-id smoke
+
+      - name: Logic-error checks on the smoke run
+        run: uv run trackforge diag check runs/smoke --no-pretty
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-run
+          path: |
+            runs/smoke/logs
+            runs/smoke/config.yaml
+          if-no-files-found: ignore

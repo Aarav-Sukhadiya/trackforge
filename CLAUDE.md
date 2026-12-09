@@ -4,21 +4,39 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-The project has not started yet. The only file is `docs/TrackForge-PRD.md`, which is the source of truth for design decisions; read the relevant section before building a module. There is no code, `pyproject.toml`, git repo or Graphify output yet. The first milestone is **M0 Foundations**: repo layout, Graphify, config system, structured logging, TensorBoard, a checkpoint save/load/resume skeleton, and CI. Update this file as the real commands and layout appear.
+`docs/TrackForge-PRD.md` is the source of truth for design decisions; read the relevant section before building a module. **M0 Foundations is built**: package layout, config system, structured logging, TensorBoard, full-state checkpoints with exact resume, the diagnostics loop (`trackforge diag`, the `diagnose-run` skill and the `train-diagnostician` subagent), CI and Graphify. Next is **M1 Generator** (`src/trackforge/gen/`). `gen/`, `score/`, `physics/`, `curriculum/` and `render/` are empty packages, and `trackforge gen / score / eval / demo / diag val-eval` exit with "not implemented yet".
 
 TrackForge generates closed-loop 2D race tracks at a controlled difficulty (0–100) and uses them as a curriculum to train an RL driving agent that generalizes to unseen tracks.
 
-## Planned tooling (from the PRD; none of it exists yet)
+**M0 stand-in environment.** Until M3, training runs on `env/dummy.py`: `DummyVecTrackEnv`, a vectorised NumPy car on a procedurally curved closed centreline (track identity from `SeedSequence([split, seed])`, per-env seed counters, 12-float observation, the PRD's 8 reward components, per-episode health counters and observation stats). It is an SB3 `VecEnv` with the real wrapper order `VecNormalize(VecMonitor(env))` and the same episode-record schema `episodes.jsonl` uses, so the trainer, checkpoints and diagnostics are exercised end to end. All its state lives in one `state` dict, which is what a checkpoint saves. Replace it with `VecTrackEnv` in M3; keep `get_state()/set_state()/track_identity()` and the episode-record fields.
 
-- Python 3.12, managed with `uv` and `pyproject.toml`. The package lives at `src/trackforge/`.
-- CLI via `typer`: `trackforge gen / score / train / eval / demo / diag`.
-  - `trackforge diag check runs/<id>` runs deterministic logic-error checks; `trackforge diag export runs/<id>` dumps TensorBoard scalars and episode summaries for the diagnostics loop.
-  - While a run trains, a Claude Code session runs `/loop 20m /diagnose-run runs/<run_id>`. The logic-error checks run inside the trainer at every rollout boundary and log `diagnose_request` events. A wake-up only reads those events. The subagent starts only for a new (not open or dismissed) failure, a watchdog warning or plateau, every 10M steps, or at run end. See "Training diagnostics loop" in the PRD.
-  - `trackforge train --config ...` runs headless training.
-  - `trackforge train --resume runs/<run_id>` resumes a run (`--force` overrides the config-hash check).
-  - `trackforge demo --ckpt runs/<id>/best --tier 4 --seed 42 [--record out.mp4]` runs head mode.
-- Tests: pytest (`uv run pytest`, or `uv run pytest tests/test_x.py::test_name` for one test). CI on GitHub Actions runs the suite plus a 50,000-step headless smoke-training run.
-- Graphify: `pip install graphifyy && graphify install`, then `/graphify .`. `graphify-out/` is committed and rebuilt by a post-commit hook.
+## Commands
+
+- Setup: `uv sync` (Python 3.12 from `.python-version`; torch from PyPI with CUDA). Every process sets `NUMBA_DISABLE_INTEL_SVML=1`.
+- Tests: `uv run pytest` (about 2 minutes; `slow` tests are skipped), one test with `uv run pytest tests/test_x.py::test_name`, the nightly 2M-step determinism test with `uv run pytest -m slow`.
+- Train: `uv run trackforge train --config configs/train/dummy.yaml [--run-id ID] [--set train.total_timesteps=65536 ...]`. Ctrl+C or SIGTERM finishes the current rollout and update, saves at the rollout boundary and exits 0; a second Ctrl+C aborts.
+- Resume: `uv run trackforge train --resume runs/<run_id> [--force]`. It uses `runs/<id>/config.yaml` (edit it to change logging etc.); a config-hash change exits 4 and lists the changed keys unless `--force` is given. Exit 3 means a NaN/inf stop with an emergency checkpoint.
+- Diagnostics: `uv run trackforge diag check runs/<id>` (JSON, exit 1 on any violation), `diag export runs/<id>` (writes `diagnostics/export-<step>.json`), `diag events runs/<id>` (the cheap wake-up read: new `diagnose_request` events and `should_diagnose`).
+- Diagnostics loop while a run trains: `claude` in the repo, then `/loop 20m /diagnose-run runs/<run_id>`. `configs/train/bug-dropped-reward.yaml` is a dummy run with a deliberately injected bug (the steer term left out of the reward total) for testing the loop.
+- TensorBoard: `uv run tensorboard --logdir runs`.
+- Graphify: `graphify update .` rebuilds `graphify-out/` (code and Markdown structure, no LLM); `/graphify --update` in Claude Code adds semantic extraction of docs. Run `graphify hook install` once per clone so the post-commit hook rebuilds it (git hooks are not versioned).
+
+## Layout
+
+- `src/trackforge/config.py`: pydantic models (`RunConfig` with `env`, `train`, `ckpt`, `logging`, `telemetry`, `eval`, `diagnostics`; unknown keys are errors), `load_config(path, overrides)`, `config_hash` (excludes `logging`, `telemetry`, `eval`, `diagnostics`, `runs_dir`), `config_diff`.
+- `telemetry/`: `log.py` (structlog; `train.jsonl` lines plus a console view; `set_step()` keeps `global_step`/`tier` on every line), `jsonl.py` (writer, `.zst` reading, atomic truncation for resume), `tb.py` (SB3 `KVWriter` on `SummaryWriter(purge_step=...)`), `system.py` (git, package versions, CPU/RAM/GPU), `watchdog.py`.
+- `ckpt/store.py`: atomic checkpoint directories (`.tmp-<step>` → fsync → rename → fsync parent), SHA-256 `manifest.json`, `find_resumable` (skips corrupt, non-resumable and `emergency/`), retention (last 3, first per 10M, `.pinned` kept).
+- `train/runner.py`: `Session` (build, save, load, run), `train_new`, `train_resume`. `train/callbacks.py`: `TrainerCallback` (episode logging, NaN watchdog, saves and `GracefulStop` in `_on_rollout_start`, rollout metrics, incremental checks → `diagnose_request`).
+- `diag/checks.py`: the PRD's logic-error checks over episode records (mix ratios and replay buffer are `skipped` until M6). `diag/export.py`: export, `diag events` decision rule, run status.
+- `configs/train/`: `dummy.yaml`, `smoke.yaml` (CI, 50k steps), `determinism.yaml` (2 rollouts of 32 × 1024), `bug-dropped-reward.yaml`.
+- `.claude/skills/diagnose-run/SKILL.md`, `.claude/agents/train-diagnostician.md`; `.github/workflows/ci.yml` (tests + smoke run + `diag check`), `nightly.yml` (2M-step determinism).
+
+## Gotchas
+
+- `PPO.load` re-seeds every global RNG in `_setup_model`, so RNG states are restored *after* loading. `force_reset=False` keeps `_last_obs`.
+- With the linear LR schedule, the last update of a run has learning rate 0, so in the 2-rollout determinism test the post-resume update moves only the Adam moments. That test therefore also compares optimizer state and every `episodes.jsonl` line; the SIGKILL test resumes mid-run and compares weights proper.
+- `episodes.jsonl` is zstd-compressed (`.jsonl.zst`) when a run completes; readers go through `telemetry.jsonl.iter_jsonl`, which handles both.
+- Train metrics from `train()` are flushed in `_on_rollout_start` (before any save), so TensorBoard has no gap after a resume.
 
 ## Architecture (big picture)
 
@@ -45,3 +63,14 @@ The pipeline is Generator → Scorer → Curriculum → Env/Physics → PPO/SAC 
   - **Determinism test:** a planned N-step run done in one go vs killed and resumed must give identical weights on CPU (CI N = 2 rollouts, nightly N = 2M).
 - **Progress comes from a local centerline projection** with clamped Δs and seam wrap-around. It is credited only while the car centre is on track and only past the episode's high-water mark s_max, so skipped arc is never credited. Distance driven off track is penalized whatever the direction (never signed progress, which once made wrong-way driving pay). The agent can never profit from cutting or reversing.
 - Every log line carries `run_id`, `global_step`, `tier` and wall time.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. When the answer is under a Markdown heading, `graphify section "<heading>"` prints that section's text, so the .md need not be opened. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.

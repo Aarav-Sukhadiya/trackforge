@@ -1,0 +1,16 @@
+name: determinism
+seed: 7
+env:
+  kind: dummy
+  n_envs: 32
+train:
+  total_timesteps: 65_536
+  n_steps: 1024
+  batch_size: 4096
+  n_epochs: 10
+  torch_threads: 2
+  deterministic: true
+ckpt:
+  every_steps: 32_768
+logging:
+  console: false

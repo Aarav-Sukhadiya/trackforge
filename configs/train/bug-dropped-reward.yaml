@@ -1,0 +1,14 @@
+name: bug-dropped-reward
+seed: 3
+env:
+  kind: dummy
+  n_envs: 32
+  debug:
+    drop_reward_component: steer
+train:
+  total_timesteps: 200_000
+  n_steps: 512
+  batch_size: 4096
+  n_epochs: 4
+ckpt:
+  every_steps: 65_536

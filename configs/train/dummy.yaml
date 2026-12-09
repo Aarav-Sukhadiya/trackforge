@@ -1,0 +1,12 @@
+name: dummy
+seed: 0
+env:
+  kind: dummy
+  n_envs: 32
+train:
+  total_timesteps: 2_000_000
+  n_steps: 1024
+  batch_size: 4096
+  n_epochs: 10
+ckpt:
+  every_steps: 1_000_000
