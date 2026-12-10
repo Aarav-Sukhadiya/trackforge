@@ -49,11 +49,11 @@ def progress_bounds(episodes: list[dict], eval_mode: bool = False) -> dict:
     for ep in episodes:
         health = ep["health"]
 
-        if health["clamp_hits"] > 0:
+        if "on_track_jumps" not in health and health["clamp_hits"] > 0:
             bad.append({**_where(ep), "problem": "clamp_hits", "value": health["clamp_hits"]})
 
-        if health["credited_off_track"] > 0:
-            bad.append({**_where(ep), "problem": "credited_off_track", "value": health["credited_off_track"]})
+        if health.get("on_track_jumps", 0) > 0:
+            bad.append({**_where(ep), "problem": "on_track_jump", "value": health["on_track_jumps"], "phantom_m": health.get("phantom_m")})
 
         if ep["outcome"] == "lap" and ep["s_max"] < ep["lap_length"]:
             bad.append({**_where(ep), "problem": "lap_short", "s_max": ep["s_max"], "lap_length": ep["lap_length"]})

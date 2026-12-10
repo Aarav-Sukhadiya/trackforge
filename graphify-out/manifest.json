@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "src/trackforge/diag/checks.py": {
-    "mtime": 1796827732.5711944,
-    "seen": 1796832528.5839562,
-    "ast_hash": "6e9d64e53e12fd22f2fa6cb31fbd52af",
+    "mtime": 1796928680.2261217,
+    "seen": 1796929082.4153192,
+    "ast_hash": "a90f8278a002436aade1289f5906513e",
     "semantic_hash": ""
   },
   "src/trackforge/diag/export.py": {
@@ -102,9 +102,9 @@
     "semantic_hash": ""
   },
   "src/trackforge/env/dummy.py": {
-    "mtime": 1796817702.4246163,
-    "seen": 1796818027.4786332,
-    "ast_hash": "504aede46c8fd69a48e8af74f238423c",
+    "mtime": 1796928680.2259085,
+    "seen": 1796929082.415324,
+    "ast_hash": "18d08ea062635a14d61be9e5ba281333",
     "semantic_hash": ""
   },
   "src/trackforge/gen/__init__.py": {
@@ -198,9 +198,9 @@
     "semantic_hash": ""
   },
   "tests/test_dummy_env.py": {
-    "mtime": 1796822511.4246006,
-    "seen": 1796823946.5211384,
-    "ast_hash": "ca88de27849a82bac618474e22431674",
+    "mtime": 1796928726.293258,
+    "seen": 1796929082.4153621,
+    "ast_hash": "27df40175b8847d5cb517341fd03a098",
     "semantic_hash": ""
   },
   "tests/test_jsonl_and_ckpt.py": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796926802.3019717,
-    "seen": 1796926809.2950842,
-    "ast_hash": "3a4a5d002f942347feaacd23ce0ec7e0",
+    "mtime": 1796929065.7983007,
+    "seen": 1796929082.4153707,
+    "ast_hash": "c26e5596db924a00a23ac3b6eab419d7",
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD-original.md": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD.md": {
-    "mtime": 1796926808.4181376,
-    "seen": 1796926809.2950861,
-    "ast_hash": "1d8bbccae18d159e77061a63040c6df0",
+    "mtime": 1796929070.808097,
+    "seen": 1796929082.4153724,
+    "ast_hash": "0a7c01a84277ad94bfb3cc88d0612af0",
     "semantic_hash": ""
   },
   ".claude/settings.json": {
@@ -414,9 +414,9 @@
     "semantic_hash": ""
   },
   "src/trackforge/env/kernel.py": {
-    "mtime": 1796829049.228693,
-    "seen": 1796832528.5839622,
-    "ast_hash": "5014ec1a61192717864dab5675aa6ed3",
+    "mtime": 1796928680.2253377,
+    "seen": 1796929082.4153256,
+    "ast_hash": "6080186799072c28802a483855a1649a",
     "semantic_hash": ""
   },
   "src/trackforge/env/streams.py": {
@@ -426,9 +426,9 @@
     "semantic_hash": ""
   },
   "src/trackforge/env/track_env.py": {
-    "mtime": 1796829110.654742,
-    "seen": 1796832528.5839636,
-    "ast_hash": "7a18f4bff23d618cae90f2d2911c2478",
+    "mtime": 1796928680.2256472,
+    "seen": 1796929082.4153273,
+    "ast_hash": "fc2e6e0a53ada3b19211ed2698a372c0",
     "semantic_hash": ""
   },
   "src/trackforge/physics/vehicle.py": {
@@ -444,9 +444,9 @@
     "semantic_hash": ""
   },
   "tests/test_track_env.py": {
-    "mtime": 1796829118.4388318,
-    "seen": 1796832528.5840037,
-    "ast_hash": "0d292dbada1fd67cce8bd44f32528687",
+    "mtime": 1796928736.33984,
+    "seen": 1796929082.4153678,
+    "ast_hash": "9733c735656271e07e07207d668c1dbf",
     "semantic_hash": ""
   },
   "src/trackforge/render/app.py": {
@@ -633,6 +633,12 @@
     "mtime": 1796832161.8895814,
     "seen": 1796832528.5839984,
     "ast_hash": "b7712e6fc32150488c7782d669a5688d",
+    "semantic_hash": ""
+  },
+  "configs/train/uniform-long.yaml": {
+    "mtime": 1796929070.8100257,
+    "seen": 1796929082.415304,
+    "ast_hash": "37407c7ec13ef0b8479fddaed563e6ce",
     "semantic_hash": ""
   }
 }

@@ -184,6 +184,6 @@ def test_progress_is_never_credited_off_track():
 
     records, _ = drive(env, lambda t: rng.uniform(-1, 1, (8, 2)), 3000)
 
-    assert all(info["episode_record"]["health"]["credited_off_track"] == 0 for _, _, info in records)
+    assert all(info["episode_record"]["health"]["on_track_jumps"] == 0 for _, _, info in records)
 
     assert all(info["episode_record"]["health"]["clamp_hits"] == 0 for _, _, info in records)

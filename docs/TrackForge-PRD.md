@@ -340,7 +340,7 @@ r_t = \frac{\Delta s^{\text{cred}}_t}{v_{\text{top}}\,\Delta t} - c_{\text{time}
 
 Starting values: c\_time = 0.01, c\_steer = 0.05, c\_off = 2, c\_grass = 1 per second, c\_cut = 0.5 per metre driven off track. c\_off is paid once, on the step the car leaves the track, not on every step it is off. A per-step penalty of 10 would cost −300 per second on grass, far more than any progress reward, and would teach the agent to end the episode on purpose rather than recover. Lap completion adds a bonus of +10. A crash termination (run-off or the 2 s grass limit) costs −10, so ending early is never better than driving on.
 
-**Progress tracking.** Δs comes from a local projection: each car searches only a window around its previous centerline index, never the nearest point on the whole lap. The raw per-step change in s is computed modulo lap length (so the seam wraps correctly) and clamped to \[−v\_max·Δt, v\_max·Δt\]. Every time the clamp is hit, a per-episode `clamp_hits` counter goes up; a correct projection never needs the clamp. A lap counts as complete only when s\_max reaches one lap length, so crossing the start line backwards never counts.
+**Progress tracking.** Δs comes from a local projection: each car searches only a window around its previous centerline index, never the nearest point on the whole lap. The raw per-step change in s is computed modulo lap length (so the seam wraps correctly) and clamped to \[−v\_max·Δt, v\_max·Δt\]. Every time the clamp is hit, a per-episode `clamp_hits` counter goes up; a correct projection never needs the clamp. A lap counts as complete only when s\_max reaches one lap length, so crossing the start line backwards never counts. *(Changed after M7: Δs is no longer clamped; see "Progress-tracker fix" below.)*
 
 **Cutting is never profitable.**
 
@@ -538,6 +538,8 @@ The 10,000 steps/s target must be measured with the eval process and track worke
   On the validation-best checkpoints the adversarial arm is 4 points below M6; on the final checkpoints it ties (0.17 vs 0.17). Both differences are far inside the seed spread. On validation, each adversarial seed stays within about 4 points of its curriculum twin on T4 at every full eval after 30M steps, and `adversarial-s0`'s best checkpoint is from 25M, before Phase B started. With 20M steps of Phase B at 30% of episodes, the Generator's harder tracks did not move T4 completion. Phase B inherits the curriculum's handicap (the agent is still on T1–T3 when it starts), and uniform training remains the best arm by a wide margin.
 - **Diagnostics:** final pass on every run before the held-out eval. Only `progress_bounds` fails (F-001, off track); `adversarial-s2` repeats 2 of `curriculum-s2`'s F-003 on-track laps from the shared pre-Phase-B history, plus one replay of the same 774 m track. Dismissed as in M6.
 
+**Progress-tracker fix (after M7, findings F-001 to F-003).** Δs is no longer clamped: the progress coordinate accumulates the raw projected change, so a projection jump that reverses (the car leaving the centre-of-curvature region) cancels exactly instead of leaving an offset of up to about 9.7 m. Arc gained by a jump is still credited only on track and only past s\_max, so the worst case is about 13 m (the projection window) credited early once, and flagged. A lap now needs the car's current position past the line (s ≥ L on track), not just the high-water mark. The jump detector stays (`clamp_hits`, threshold v\_max·Δt ≈ 3.3 m), with two new per-episode counters replacing `credited_off_track`, which could never fire: `on_track_jumps` and `phantom_m` (total |Δs| of jumps). `progress_bounds` fails only on on-track jumps. Runs from before the fix cannot be resumed with it (the env state gained a field), and their results are not strictly comparable with runs after it.
+
 ## Codebase, logging, monitoring and checkpoints
 
 The repo is built for long, interruptible runs from day one. Every run logs structured events, streams metrics, checkpoints its full state, and resumes with one command.
@@ -591,7 +593,7 @@ trackforge/
   - **Outcome:** outcome, termination reason, s\_max, `skipped_m`, lap time, T\*₀.
   - **Reward:** reward total and per-component sums, all accumulated in float64 inside the kernel.
   - **Domain randomization:** the draws used.
-  - **Kernel health counters:** `clamp_hits`, steps credited while off track (must be 0), NaN/inf count, and per-feature pre-clip min, max, mean and variance of the observation.
+  - **Kernel health counters:** `clamp_hits`, `on_track_jumps` and `phantom_m` (since the post-M7 fix; before it, steps credited while off track), NaN/inf count, and per-feature pre-clip min, max, mean and variance of the observation.
 
   Early in training, episodes last only tens of steps, so a run has roughly 100,000–300,000 episodes. At a few hundred bytes per line that is 50–150 MB. The file is zstd-compressed when the run ends.
 - INFO by default; DEBUG can be switched on per module in config.
@@ -713,7 +715,7 @@ Every check runs on fields of `episodes.jsonl`, including the kernel's per-episo
 | Check | Fails when |
 | --- | --- |
 | Reward accounting | An episode's reward total differs from the sum of its components (progress, time, steer, off-track, grass, cut, crash, lap bonus) by more than 1e-6 × max(1, \|total\|). Both are float64 sums from the kernel. VecMonitor's float32 totals are not used: over 3,000-step episodes their rounding error alone reaches about 3e-3 |
-| Progress bounds | `clamp_hits` > 0 (the raw, pre-clamp step change exceeded ±v\_max·Δt, meaning the projection jumped); any step credited while off track; a lap counted complete with s\_max below lap length, or with `skipped_m` > 10 m in eval |
+| Progress bounds | a projection jump (|Δs| > v\_max·Δt) while the car is on track (`on_track_jumps` > 0; off-track jumps are counted in `clamp_hits` and `phantom_m` but no longer fail, since they leave no offset after the post-M7 fix); any step credited while off track; a lap counted complete with s\_max below lap length, or with `skipped_m` > 10 m in eval |
 | Impossible laps | A finished lap is faster than 0.8 × T\*₀, which points to a shortcut or a progress bug |
 | Seed splits | A training episode uses a split other than 0, or any (`split`, `seed`) pair from the validation or held-out sets appears in `episodes.jsonl`. Pairs are compared, not bare seeds, because seed numbers repeat across splits |
 | Mix ratios | Measured relative to the active tier, by source bucket (active / lower / preview) and fresh/replay, over the episodes since the last tier change (at least 2,000). Fails when any share is more than 5 points off its configured value. In Phase B, the Generator share is more than 5 points off p\_B |

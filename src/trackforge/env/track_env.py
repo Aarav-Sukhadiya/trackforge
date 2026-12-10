@@ -583,7 +583,8 @@ class VecTrackEnv(VecEnv):
             "dr": None if np.all(st["dr"][i] == 1.0) else dict(zip(("mu", "mass", "power"), st["dr"][i].round(5).tolist(), strict=True)),
             "health": {
                 "clamp_hits": int(ei[K.CLAMP_HITS]),
-                "credited_off_track": int(ei[K.CREDITED_OFF]),
+                "on_track_jumps": int(ei[K.JUMPS_ON_TRACK]),
+                "phantom_m": float(ef[K.PHANTOM]),
                 "nan_count": int(ei[K.NAN_COUNT]),
             },
             "obs_stats": {

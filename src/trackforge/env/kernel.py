@@ -31,11 +31,11 @@ N_OBS = 57
 
 N_REWARD = 8
 
-S_LOC, S_PROG, S_MAX, GRASS_T, SKIPPED, OFF_M, TOP_SPEED, LAT, HEAD, A0S, A0P, A1S, A1P, A2S, A2P, ON_PREV, REWARD_TOTAL, STALL_T = range(18)
+S_LOC, S_PROG, S_MAX, GRASS_T, SKIPPED, OFF_M, TOP_SPEED, LAT, HEAD, A0S, A0P, A1S, A1P, A2S, A2P, ON_PREV, REWARD_TOTAL, STALL_T, PHANTOM = range(19)
 
-N_EF = 18
+N_EF = 19
 
-IDX, STEPS, STEP_LIMIT, CLAMP_HITS, CREDITED_OFF, NAN_COUNT, OBS_N = range(7)
+IDX, STEPS, STEP_LIMIT, CLAMP_HITS, JUMPS_ON_TRACK, NAN_COUNT, OBS_N = range(7)
 
 N_EI = 7
 
@@ -625,12 +625,15 @@ def step_cars(
 
         ds = (s_loc - e[S_LOC] + L / 2) % L - L / 2
 
-        cap = v_clamp * dt_ctrl
+        on_track = abs(lat) <= hw
 
-        if abs(ds) > cap:
+        if abs(ds) > v_clamp * dt_ctrl:
             st[CLAMP_HITS] += 1
 
-            ds = min(max(ds, -cap), cap)
+            e[PHANTOM] += abs(ds)
+
+            if on_track:
+                st[JUMPS_ON_TRACK] += 1
 
         e[S_LOC] = s_loc
 
@@ -644,14 +647,9 @@ def step_cars(
 
         e[TOP_SPEED] = max(e[TOP_SPEED], speed)
 
-        on_track = abs(lat) <= hw
-
         advance = max(0.0, e[S_PROG] - e[S_MAX])
 
         credited = advance if on_track else 0.0
-
-        if credited > 0.0 and not on_track:
-            st[CREDITED_OFF] += 1
 
         if not on_track:
             e[SKIPPED] += advance
@@ -672,7 +670,7 @@ def step_cars(
 
         grass_out = e[GRASS_T] > grass_limit and not crash
 
-        lap = e[S_MAX] >= L and on_track and not crash
+        lap = e[S_PROG] >= L and on_track and not crash
 
         stall = stall_limit > 0.0 and e[STALL_T] > stall_limit and not (lap or crash or grass_out)
 

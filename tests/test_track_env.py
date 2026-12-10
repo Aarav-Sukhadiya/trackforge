@@ -215,7 +215,7 @@ def test_reward_is_the_weighted_sum_of_logged_components():
 
         assert rec["reward_total"] == pytest.approx(sum(rec["reward"].values()), abs=1e-6)
 
-        assert rec["health"] == {"clamp_hits": 0, "credited_off_track": 0, "nan_count": 0}
+        assert rec["health"] == {"clamp_hits": 0, "on_track_jumps": 0, "phantom_m": 0.0, "nan_count": 0}
 
 
 def test_driving_backwards_across_the_start_line_earns_nothing():
@@ -232,6 +232,75 @@ def test_driving_backwards_across_the_start_line_earns_nothing():
     assert ef[K.S_MAX] == pytest.approx(MID_STRAIGHT.s[60]) and comps[:, 0].sum() == 0.0
 
     assert env.state["ei"][0, K.CLAMP_HITS] == 0
+
+
+def jump(env, j_from, j_to):
+    track = env.tracks[0]
+
+    place(env, 0, j_to, 0.0, 0.0, s_max=env.state["ef"][0, K.S_MAX])
+
+    st = env.state
+
+    st["ei"][0, K.IDX] = j_from
+
+    st["ef"][0, K.S_LOC] = track.s[j_from]
+
+    st["ef"][0, K.S_PROG] = track.s[j_from]
+
+
+def test_a_projection_jump_leaves_no_lasting_progress_offset():
+    env = fixed_env(track=MID_STRAIGHT, stall_limit_s=0.0)
+
+    track = env.tracks[0]
+
+    place(env, 0, 100, 0.0, 0.0)
+
+    jump(env, 100, 110)
+
+    env.step(np.zeros((1, 2)))
+
+    ef, ei = env.state["ef"][0], env.state["ei"][0]
+
+    assert ef[K.S_PROG] == pytest.approx(track.s[110], abs=0.5)
+
+    assert ei[K.CLAMP_HITS] == 1 and ei[K.JUMPS_ON_TRACK] == 1 and ef[K.PHANTOM] == pytest.approx(10.0, abs=0.5)
+
+    before = ef.copy()
+
+    s_max = before[K.S_MAX]
+
+    place(env, 0, 100, 0.0, 0.0, s_max=s_max)
+
+    env.state["ei"][0, K.IDX] = 110
+
+    for k in (K.S_LOC, K.S_PROG, K.PHANTOM):
+        env.state["ef"][0, k] = before[k]
+
+    env.step(np.zeros((1, 2)))
+
+    ef, ei = env.state["ef"][0], env.state["ei"][0]
+
+    assert ef[K.S_PROG] == pytest.approx(track.s[100], abs=0.5) and ef[K.S_MAX] == pytest.approx(s_max)
+
+    assert ei[K.CLAMP_HITS] == 2 and ef[K.PHANTOM] == pytest.approx(20.0, abs=1.0)
+
+
+def test_a_lap_needs_the_car_past_the_line_not_just_the_high_water_mark():
+    env = fixed_env(track=MID_STRAIGHT, stall_limit_s=0.0)
+
+    track = env.tracks[0]
+
+    n = len(track.center)
+
+    place(env, 0, n - 30, 0.0, 20.0, s_max=track.length + 5.0)
+
+    _, records = drive(env, [0.0, 0.3], 10)
+
+    assert not records
+
+    _, records = drive(env, [0.0, 0.3], 200)
+
+    assert records and records[0]["outcome"] == "lap"
 
 
 def test_standing_still_ends_as_a_stall_with_the_crash_penalty():

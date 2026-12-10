@@ -139,7 +139,7 @@ class DummyVecTrackEnv(VecEnv):
             "reward_sum": np.zeros((n, len(REWARD_COMPONENTS))),
             "reward_total": np.zeros(n),
             "clamp_hits": np.zeros(n, np.int64),
-            "credited_off_track": np.zeros(n, np.int64),
+            "on_track_jumps": np.zeros(n, np.int64),
             "nan_count": np.zeros(n, np.int64),
             "obs_n": np.zeros(n, np.int64),
             "obs_min": np.zeros((n, n_obs)),
@@ -255,7 +255,7 @@ class DummyVecTrackEnv(VecEnv):
 
         st["clamp_hits"] += clamped
 
-        st["credited_off_track"] += (credited > 0) & ~on_track
+        st["on_track_jumps"] += clamped & on_track
 
         st["steps"] += 1
 
@@ -406,7 +406,7 @@ class DummyVecTrackEnv(VecEnv):
         for key in ["s_prog", "s_max", "psi", "v", "top_speed", "grass_t", "skipped_m", "off_track_m", "reward_total"]:
             st[key][idx] = 0.0
 
-        for key in ["steps", "clamp_hits", "credited_off_track", "nan_count", "obs_n"]:
+        for key in ["steps", "clamp_hits", "on_track_jumps", "nan_count", "obs_n"]:
             st[key][idx] = 0
 
         for key in ["prev_action", "reward_sum", "obs_min", "obs_max", "obs_sum", "obs_sumsq"]:
@@ -463,7 +463,8 @@ class DummyVecTrackEnv(VecEnv):
             "dr": None,
             "health": {
                 "clamp_hits": int(st["clamp_hits"][i]),
-                "credited_off_track": int(st["credited_off_track"][i]),
+                "on_track_jumps": int(st["on_track_jumps"][i]),
+                "phantom_m": 0.0,
                 "nan_count": int(st["nan_count"][i]),
             },
             "obs_stats": {
