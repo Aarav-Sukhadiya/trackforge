@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796840999.01538,
-    "seen": 1796841027.5198746,
-    "ast_hash": "9dd9f13ad35798d28737dd2c6eb72781",
+    "mtime": 1796926802.3019717,
+    "seen": 1796926809.2950842,
+    "ast_hash": "3a4a5d002f942347feaacd23ce0ec7e0",
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD-original.md": {
@@ -246,9 +246,9 @@
     "semantic_hash": ""
   },
   "docs/TrackForge-PRD.md": {
-    "mtime": 1796841026.639932,
-    "seen": 1796841027.519876,
-    "ast_hash": "709173216862d8be96cb093544ced267",
+    "mtime": 1796926808.4181376,
+    "seen": 1796926809.2950861,
+    "ast_hash": "1d8bbccae18d159e77061a63040c6df0",
     "semantic_hash": ""
   },
   ".claude/settings.json": {

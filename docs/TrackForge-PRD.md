@@ -522,6 +522,22 @@ The 10,000 steps/s target must be measured with the eval process and track worke
   The final checkpoints give the same picture (curriculum T4 0.17 ± 0.12; uniform's best checkpoints are its final ones). The curriculum arm is 25 points *behind* uniform on T4, not 20 ahead, and behind on every tier, including T0. The likely reason: with this car the skill that limits completion on every tier is the same (braking and turn-in for the tightest corners), and a curriculum that spends 70% of its episodes on easier tiers simply sees fewer of those corners. Training mostly on one tier made the agent no better at that tier than a generalist with the same number of steps. Seed variance is large (uniform T4 0.18–0.66), so 3 seeds are the minimum for any comparison here.
 - **Diagnostics:** a final pass on every run before the held-out eval (`runs/<id>/diagnostics/`). Only `progress_bounds` fails, with clamp hits in 0.4–7.1% of episodes (more in curriculum runs, which drive more tight T2–T3 corners). All are off track (F-001) except 6 clean on-track laps in `curriculum-s2` (F-003: cause not identified; a sweep of the projection across the full width of those 4 tracks finds no jump; same ~9.7 m bound). Both are dismissed for the comparison and covered by the post-M7 tracker fix.
 
+**M7 as built: decisions and measurements.**
+
+- **Runs:** `adversarial-s0..2` from `configs/train/adversarial.yaml`: the M6 curriculum config (including `promote_at` 0.6) plus `env.adversary.enabled`, 50M steps, seeds 0–2. No design iteration. Phase B starts when the active tier reaches T4 or at 60% of the planned steps; no seed reached T4 (the highest was T3), so it started at 30.0M steps in every run. Until then each run matches its M6 curriculum twin step for step (same tier changes, same episodes, identical validation evals), which also checks Phase B's resume exactness: `adversarial-s2` was stopped by SIGTERM at 17.17M steps and resumed a day later without changing that history.
+- **Phase B behaved as designed:** after 30M steps, 30% of episodes drew a Generator slot (the cap) and 25% got a Generator track. The rest fell back to Phase A: 627–701 invalid candidates per run, 70–105 with no candidate ready, 26–92 the controller could not finish. The agent finished 24–49% of Generator tracks, against 46–54% of active-tier episodes (fresh and replayed), so the Generator did find harder-than-active tracks without collapsing into unsolvable ones.
+- **Diversity metric** (`trackforge diag diversity`: mean nearest-neighbour distance of 1,000 Generator tracks with λ ≥ 0.5 in hardness space, divided by the same statistic for random T3–T4 pool tracks): 71%, 78% and 82%, all above the 50% threshold. **This part of the exit is met.**
+- **Result: the T4 part of the exit is not met.** Held-out (`heldout-v2`, evaluated once per run; 9 entries now in `results/heldout_log.jsonl`), mean ± std over 3 seeds:
+
+| Arm | T4, validation-best checkpoint | Per seed | T4, final checkpoint | Mean tier completion (best) |
+| --- | --- | --- | --- | --- |
+| Uniform (M6) | 0.43 ± 0.24 | 0.44, 0.18, 0.66 | 0.43 ± 0.24 | 0.70 |
+| Curriculum, Phase A (M6) | 0.17 ± 0.14 | 0.08, 0.34, 0.10 | 0.17 ± 0.12 | 0.48 |
+| Adversarial, Phase A + B (M7) | **0.13 ± 0.13** | 0.08, 0.28, 0.04 | 0.17 ± 0.08 | 0.45 |
+
+  On the validation-best checkpoints the adversarial arm is 4 points below M6; on the final checkpoints it ties (0.17 vs 0.17). Both differences are far inside the seed spread. On validation, each adversarial seed stays within about 4 points of its curriculum twin on T4 at every full eval after 30M steps, and `adversarial-s0`'s best checkpoint is from 25M, before Phase B started. With 20M steps of Phase B at 30% of episodes, the Generator's harder tracks did not move T4 completion. Phase B inherits the curriculum's handicap (the agent is still on T1–T3 when it starts), and uniform training remains the best arm by a wide margin.
+- **Diagnostics:** final pass on every run before the held-out eval. Only `progress_bounds` fails (F-001, off track); `adversarial-s2` repeats 2 of `curriculum-s2`'s F-003 on-track laps from the shared pre-Phase-B history, plus one replay of the same 774 m track. Dismissed as in M6.
+
 ## Codebase, logging, monitoring and checkpoints
 
 The repo is built for long, interruptible runs from day one. Every run logs structured events, streams metrics, checkpoints its full state, and resumes with one command.

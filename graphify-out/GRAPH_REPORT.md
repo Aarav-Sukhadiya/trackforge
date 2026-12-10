@@ -1,7 +1,7 @@
 # Graph Report - trackforge  (2026-12-10)
 
 ## Corpus Check
-- 103 files · ~67,176 words
+- 103 files · ~67,736 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 15 file(s) not represented in the graph (top: .npz 8, (none) 5, .jsonl 1)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `73250fc1`
+- Built from commit: `a2873ec6`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -313,15 +313,15 @@ Nodes (3): signed_area(), draw_track(), grid_figure()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Layout` connect `runner.py` to `cli.py`, `load_scorer`, `generate`, `checks.py`, `TrackForge — Difficulty-Graded Procedural Tracks for AI Car Training`, `HeadSession`, `Adversary`, `callbacks.py`, `Session`, `calibrate.py`, `config.py`, `VecTrackEnv`, `Track`, `generate.py`, `math`, `TrackEnv`, `session.py`, `store.py`, `TrackStreams`, `vehicle.py`, `CarParams`, `train/runner.py`, `EnvConfig`, `GracefulStop`?**
-  _High betweenness centrality (0.076) - this node is a cross-community bridge._
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
 - **Are the 63 inferred relationships involving `Layout` (e.g. with `find_resumable()` and `config_diff()`) actually correct?**
   _`Layout` has 63 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `trackforge` to the rest of the system?**
   _1 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `DummyVecTrackEnv` be split into smaller, more focused modules?**
   _Cohesion score 0.08780487804878048 - nodes in this community are weakly interconnected._
-- **Why does `Track` connect `Track` to `runner.py`, `config.py`, `cli.py`, `load_scorer`, `generate`, `numpy`, `VecTrackEnv`, `TrackForge — Difficulty-Graded Procedural Tracks for AI Car Training`, `generate.py`, `HeadSession`, `TrackEnv`, `session.py`, `sample`, `grid_figure`?**
-  _High betweenness centrality (0.038) - this node is a cross-community bridge._
+- **Why does `VecTrackEnv` connect `VecTrackEnv` to `runner.py`, `DummyVecTrackEnv`, `config.py`, `load_scorer`, `numpy`, `checks.py`, `TrackForge — Difficulty-Graded Procedural Tracks for AI Car Training`, `Track`, `HeadSession`, `TrackEnv`, `session.py`, `TrackStreams`, `Adversary`, `train/runner.py`, `EnvConfig`, `GracefulStop`?**
+  _High betweenness centrality (0.047) - this node is a cross-community bridge._
 - **Are the 14 inferred relationships involving `VecTrackEnv` (e.g. with `Gotchas` and `Layout`) actually correct?**
   _`VecTrackEnv` has 14 INFERRED edges - model-reasoned connections that need verification._
 - **Should `cli.py` be split into smaller, more focused modules?**
