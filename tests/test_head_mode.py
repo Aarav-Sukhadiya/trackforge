@@ -200,7 +200,7 @@ if __name__ == "__main__":
 
 
 def test_headless_never_imports_pyray():
-    code = "import sys; import trackforge.train.runner, trackforge.env.track_env, trackforge.render.session, trackforge.render.demo; print('pyray' in sys.modules or 'raylib' in sys.modules)"
+    code = "import sys; import trackforge.train.runner, trackforge.env.track_env, trackforge.render.session, trackforge.render.demo, trackforge.race.tracks, trackforge.race.env, trackforge.race.session, trackforge.race.field, trackforge.race.unseen; print('pyray' in sys.modules or 'raylib' in sys.modules)"
 
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
 

@@ -182,13 +182,16 @@ class RaceSession(HeadSession):
         self.race_t += self.dt
 
         for i, outcome in events:
-            if not self.status[i].dnf:
+            st = self.status[i]
+
+            # A finished car drives on (greyed out) until the race ends; nothing it does counts.
+            if not st.dnf and st.finished_t is None:
                 self._event(i, outcome)
 
         ef = self.env.state["ef"]
 
         for i, st in enumerate(self.status):
-            if not st.dnf:
+            if not st.dnf and st.finished_t is None:
                 self._progress(i, st, float(ef[i, K.S_MAX]))
 
         self._check_end()

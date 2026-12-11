@@ -214,10 +214,17 @@ class Scene:
 
         parts, colors = [], []
 
+        n_pts = track.n
+
+        opened = np.zeros(2 * n_pts, bool) if track.edge_open is None else track.edge_open
+
         for side, sign, edge in ((0, 1.0, track.left), (1, -1.0, track.right)):
             inner = edge - sign * n * self.kerb_w
 
-            zone = track.surface[:, side] == KERB
+            # No kerbs or edge lines across a crossing: the other road continues there.
+            closed = ~opened[side * n_pts : (side + 1) * n_pts]
+
+            zone = (track.surface[:, side] == KERB) & closed
 
             tri, idx = strip(edge, inner, zone)
 
@@ -227,7 +234,7 @@ class Scene:
 
             line_in = edge - sign * n * EDGE_LINE_M
 
-            tri, idx = strip(edge, line_in, ~zone)
+            tri, idx = strip(edge, line_in, ~zone & closed)
 
             parts.append(tri)
 
@@ -263,6 +270,8 @@ class Scene:
 
         self.markings = make_model(np.concatenate(parts), np.concatenate(colors))
 
+        self.gates_model = self.make_gates(getattr(session, "gates", None))
+
         tri, idx = strip(c + n * OVERLAY_M / 2, c - n * OVERLAY_M / 2)
 
         v = session.v_ref
@@ -278,6 +287,9 @@ class Scene:
         self.skid_drawn = 0
 
         self.models = [self.grass, self.runoff, self.asphalt, self.markings, self.reference, self.skid_model]
+
+        if self.gates_model is not None:
+            self.models.append(self.gates_model)
 
         self.smoke = np.zeros((0, 5))
 
@@ -315,7 +327,40 @@ class Scene:
 
         self.skid_drawn = sess.skid_total
 
-    def update_smoke(self, frame_dt: float, view: dict) -> None:
+    def make_gates(self, gates):
+        """Race checkpoint gates: a thin chequered line across the road (the start line has its own)."""
+        if gates is None:
+            return None
+
+        track = self.track
+
+        cells = 8
+
+        w = track.width / cells
+
+        parts, colors = [], []
+
+        for g in gates:
+            k = min(int(np.searchsorted(track.s, g)), track.n - 1)
+
+            if k == 0:
+                continue
+
+            c, n, t = track.center[k], track.normal[k], track.tangent[k]
+
+            for row in range(2):
+                for col in range(cells):
+                    a0 = c + n * (-track.width / 2 + col * w) + t * row * 0.6
+
+                    a1, b0 = a0 + t * 0.6, a0 + n * w
+
+                    parts.append(quads(a0[None], b0[None], a1[None], (b0 + t * 0.6)[None]))
+
+                    colors.append(per_quad(np.array([(250, 200, 40, 255) if (row + col) % 2 else (25, 25, 25, 255)], np.uint8)))
+
+        return make_model(np.concatenate(parts), np.concatenate(colors)) if parts else None
+
+    def update_smoke(self, frame_dt: float, view: dict, cars=(0,)) -> None:
         if frame_dt > 0 and len(self.smoke):
             self.smoke[:, 0:2] += self.smoke[:, 2:4] * frame_dt
 
@@ -326,33 +371,38 @@ class Scene:
         if frame_dt <= 0:
             return
 
-        ph = self.session.cur.phys[0]
+        for car in cars:
+            ph = self.session.cur.phys[car]
 
-        p = self.session.env.state["veh"][0]
+            p = self.session.env.state["veh"][car]
 
-        for k in range(4):
-            slip = abs(ph[V.K0 + k])
+            for k in range(4):
+                slip = abs(ph[V.K0 + k])
 
-            angle = abs(ph[V.ALPHA_F] if k < 2 else ph[V.ALPHA_R])
+                angle = abs(ph[V.ALPHA_F] if k < 2 else ph[V.ALPHA_R])
 
-            if slip < 0.25 and angle < 0.2:
-                continue
+                if slip < 0.25 and angle < 0.2:
+                    continue
 
-            x, y = V.wheel_position(ph, p, k)
+                x, y = V.wheel_position(ph, p, k)
 
-            drift = self.rng.normal(0, 1.2, 2)
+                drift = self.rng.normal(0, 1.2, 2)
 
-            self.smoke = np.vstack([self.smoke, [x, y, drift[0], drift[1], 1.2]])
+                self.smoke = np.vstack([self.smoke, [x, y, drift[0], drift[1], 1.2]])
 
         self.smoke = self.smoke[-240:]
 
-    def draw(self, view: dict) -> None:
+    def draw(self, view: dict, cars: list | None = None) -> None:
+        """Draw the track, marks and smoke, then the car of `view`, or every (view, index, colour) in `cars`."""
         rl.rl_disable_depth_test()
 
         rl.rl_disable_backface_culling()
 
         for model in (self.grass, self.runoff, self.asphalt, self.markings):
             rl.draw_model(model, (0.0, 0.0, 0.0), 1.0, rl.WHITE)
+
+        if self.gates_model is not None:
+            rl.draw_model(self.gates_model, (0.0, 0.0, 0.0), 1.0, rl.WHITE)
 
         self.update_skids()
 
@@ -369,10 +419,16 @@ class Scene:
 
             rl.draw_cylinder((float(x), float(y), 0.0), radius, radius, 0.01, 10, (210, 210, 210, alpha))
 
-        self.draw_car(view)
+        if cars is None:
+            self.draw_car(view)
 
-    def draw_car(self, view: dict) -> None:
-        p = self.session.env.state["veh"][0]
+            return
+
+        for car_view, index, body in cars:
+            self.draw_car(car_view, index, body)
+
+    def draw_car(self, view: dict, index: int = 0, body=CAR_BODY) -> None:
+        p = self.session.env.state["veh"][index]
 
         rl.rl_push_matrix()
 
@@ -396,7 +452,7 @@ class Scene:
 
             rl.rl_pop_matrix()
 
-        rl.draw_cube((0.0, 0.0, 0.0), CAR_LENGTH, CAR_WIDTH - 0.3, 0.01, CAR_BODY)
+        rl.draw_cube((0.0, 0.0, 0.0), CAR_LENGTH, CAR_WIDTH - 0.3, 0.01, body)
 
         rl.draw_cube((1.9, 0.0, 0.0), 0.7, CAR_WIDTH - 0.5, 0.01, (200, 50, 20, 255))
 

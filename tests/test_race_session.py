@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from trackforge.env.controller import ProfileController
 from trackforge.race.session import CarStatus, ControllerEntrantDriver, Entrant, RaceSession
 from trackforge.race.tracks import load_demo_track
 
@@ -122,3 +123,34 @@ def test_cars_are_held_during_the_countdown(speedway):
     assert sess.phase == "countdown"
 
     assert abs(sess.env.state["phys"][0, 0] - sess.prev.phys[0, 0]) < 1e-6
+
+
+class SlowController:
+    """The speed-profile controller planning with 30% of the grip: slow but safe."""
+
+    def bind(self, env, index):
+        self.env, self.index, self.ctrl, self.memo = env, index, ProfileController(env, mu_factor=0.3), (-1, None)
+
+    def act(self, obs_row):
+        step = int(self.env.state["env_steps"][0])
+
+        if self.memo[0] != step:
+            self.memo = (step, self.ctrl.act())
+
+        return self.memo[1][self.index]
+
+
+def test_crashes_after_finishing_are_not_counted(speedway):
+    sess = RaceSession(speedway, field(ControllerEntrantDriver(), SlowController()), laps=1)
+
+    while sess.status[0].finished_t is None:
+        sess.step()
+
+    sess.entrants[0].driver = ConstantDriver((1.0, 1.0))
+
+    for _ in range(int(8 / sess.dt)):
+        sess.step()
+
+    assert sess.phase == "racing"
+
+    assert sess.status[0].respawns == 0 and sess.results()[0]["status"] == "finished"
