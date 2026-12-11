@@ -1,0 +1,16 @@
+name: uniform-300m
+seed: 0
+env:
+  kind: track
+  n_envs: 32
+  source: uniform
+  score_version: 2
+train:
+  total_timesteps: 300_000_000
+  device: cuda
+ckpt:
+  every_steps: 1_000_000
+eval:
+  enabled: true
+  set: val-v2
+  videos: true
