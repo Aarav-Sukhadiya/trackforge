@@ -44,6 +44,9 @@ class Track:
     attempt: int = 0
     difficulty: float | None = None
     score_version: int | None = None
+    # Edge segments left out of the rangefinder grid (bool, 2n: left k->k+1, then right). None = all
+    # closed. Only hand-built tracks with a crossing set it (race/tracks.py); never saved.
+    edge_open: np.ndarray | None = None
 
     @property
     def width(self) -> float:

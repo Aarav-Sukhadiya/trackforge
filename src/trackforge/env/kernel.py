@@ -60,6 +60,8 @@ class TrackBank:
 
         self.edges = np.zeros((n, 2 * MAX_POINTS, 2))
 
+        self.edge_open = np.zeros((n, 2 * MAX_POINTS), np.bool_)
+
         self.npts = np.zeros(n, np.int64)
 
         self.length = np.zeros(n)
@@ -102,7 +104,12 @@ class TrackBank:
 
         self.half_w[i] = track.width / 2
 
-        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i])
+        self.edge_open[i] = False
+
+        if track.edge_open is not None:
+            self.edge_open[i, : 2 * n] = track.edge_open
+
+        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i], self.edge_open[i])
 
         if not ok:
             raise ValueError("track does not fit the rangefinder grid")
@@ -127,7 +134,7 @@ class TrackBank:
 
 
 @njit(cache=True)
-def build_grid(edges, n, origin, dims, start, items):
+def build_grid(edges, n, origin, dims, start, items, open_):
     lo_x = edges[0, 0]
 
     lo_y = edges[0, 1]
@@ -175,6 +182,9 @@ def build_grid(edges, n, origin, dims, start, items):
             count[:] = 0
 
         for seg in range(2 * n):
+            if open_[seg]:
+                continue
+
             a, b = segment_ends(seg, n)
 
             x0 = int((min(edges[a, 0], edges[b, 0]) - origin[0]) / GRID_M)
