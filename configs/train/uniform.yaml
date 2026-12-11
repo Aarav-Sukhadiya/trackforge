@@ -8,9 +8,11 @@ env:
 train:
   total_timesteps: 50_000_000
   device: cuda
+  rollout_device: cpu
+  torch_threads: 2
 ckpt:
   every_steps: 1_000_000
 eval:
   enabled: true
   set: val-v2
-  videos: true
+  videos: false

@@ -66,8 +66,8 @@
     "semantic_hash": ""
   },
   "src/trackforge/config.py": {
-    "mtime": 1796997885.7929583,
-    "seen": 1796998696.7870183,
+    "mtime": 1797000080.381995,
+    "seen": 1797000082.6049533,
     "ast_hash": "a07dfff0611780a9279ca95c463e48ad",
     "semantic_hash": ""
   },
@@ -180,8 +180,8 @@
     "semantic_hash": ""
   },
   "src/trackforge/train/runner.py": {
-    "mtime": 1796999295.505428,
-    "seen": 1796999314.0077302,
+    "mtime": 1797000080.381995,
+    "seen": 1797000082.604997,
     "ast_hash": "a05ae73976d0c909b64f89ae1b7106a7",
     "semantic_hash": ""
   },
@@ -210,8 +210,8 @@
     "semantic_hash": ""
   },
   "tests/test_resume_determinism.py": {
-    "mtime": 1796997954.2000985,
-    "seen": 1796998696.787119,
+    "mtime": 1797000080.3823144,
+    "seen": 1797000082.6050057,
     "ast_hash": "6c7ee05f63d30a3fb88721e64526c76a",
     "semantic_hash": ""
   },
@@ -234,8 +234,8 @@
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796999295.5057123,
-    "seen": 1796999314.0077798,
+    "mtime": 1797000080.3783836,
+    "seen": 1797000082.6050103,
     "ast_hash": "dd9e5ab1eaa5774a793bff19e89d9842",
     "semantic_hash": ""
   },
@@ -498,9 +498,9 @@
     "semantic_hash": ""
   },
   "configs/train/adversarial.yaml": {
-    "mtime": 1796833514.3511655,
-    "seen": 1796841027.5198016,
-    "ast_hash": "d74ef9395137392492591cb6b44505d2",
+    "mtime": 1797004891.7779243,
+    "seen": 1797011734.6054933,
+    "ast_hash": "dc63a1862f6f4c8cdbcf9e3a67e94ba5",
     "semantic_hash": ""
   },
   "configs/train/calibration.yaml": {
@@ -510,15 +510,15 @@
     "semantic_hash": ""
   },
   "configs/train/curriculum.yaml": {
-    "mtime": 1796833514.3495808,
-    "seen": 1796841027.5198054,
-    "ast_hash": "91864255975bc29a0419c1de9a2de94e",
+    "mtime": 1797004891.7781463,
+    "seen": 1797011734.6055024,
+    "ast_hash": "df1958bbef4741719a3c3ccf1edd304e",
     "semantic_hash": ""
   },
   "configs/train/uniform.yaml": {
-    "mtime": 1796830206.464113,
-    "seen": 1796832528.5839424,
-    "ast_hash": "c0b8af374dc313e5a5ce38dcbce73252",
+    "mtime": 1797004891.7784858,
+    "seen": 1797011734.605518,
+    "ast_hash": "e42fb2c50e48dae84245158530a617ae",
     "semantic_hash": ""
   },
   "data/calibration/prestall-uniform-calib-s3.json": {
@@ -636,21 +636,33 @@
     "semantic_hash": ""
   },
   "configs/train/uniform-long.yaml": {
-    "mtime": 1796929070.8100257,
-    "seen": 1796929082.415304,
-    "ast_hash": "37407c7ec13ef0b8479fddaed563e6ce",
+    "mtime": 1797004891.7783546,
+    "seen": 1797011734.6055162,
+    "ast_hash": "17d340b98f181365773925e579eda19a",
     "semantic_hash": ""
   },
   "configs/train/uniform-300m.yaml": {
-    "mtime": 1796994419.2393184,
-    "seen": 1796998696.786994,
-    "ast_hash": "71d344d65d99f865334bc637520a9429",
+    "mtime": 1797004891.7782328,
+    "seen": 1797011734.6055107,
+    "ast_hash": "91694ad073b029cfdc6c62438d1ea496",
     "semantic_hash": ""
   },
   "tests/test_hybrid.py": {
-    "mtime": 1796999301.196237,
-    "seen": 1796999314.0077689,
+    "mtime": 1797000080.381995,
+    "seen": 1797000082.6050036,
     "ast_hash": "bdfe68bbb4c3e50eaf0955c6476bd6d8",
+    "semantic_hash": ""
+  },
+  "configs/train/uniform-75m-hybrid.yaml": {
+    "mtime": 1797011732.73213,
+    "seen": 1797011734.6055126,
+    "ast_hash": "e7d1a6f7f053c34a34a4934e458d1da6",
+    "semantic_hash": ""
+  },
+  "configs/train/uniform-75m-nonhybrid.yaml": {
+    "mtime": 1797011732.73213,
+    "seen": 1797011734.6055143,
+    "ast_hash": "7e3ea63184998b6e487d34eae5547546",
     "semantic_hash": ""
   }
 }
