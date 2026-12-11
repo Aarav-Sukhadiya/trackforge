@@ -1,0 +1,12 @@
+# Default race grid: each run's validation-best checkpoint (runs/<run>/best). Ordered on the grid by
+# its best.json T4 completion, best first. Missing runs are skipped with a warning, so runs copied
+# from another machine (e.g. uniform-75m-*) can be added here.
+runs:
+  - {run: uniform-300m-s0, name: "300M s0"}
+  - {run: uniform-long-s0, name: "150M s0"}
+  - {run: uniform-300m-s2, name: "300M s2"}
+  - {run: uniform-long-s1, name: "150M s1"}
+  - {run: uniform-300m-s1, name: "300M s1"}
+  - {run: uniform-s2, name: "50M uniform"}
+  - {run: curriculum-s1, name: "Curriculum"}
+  - {run: adversarial-s1, name: "Adversarial"}

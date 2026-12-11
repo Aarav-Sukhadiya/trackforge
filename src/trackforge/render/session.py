@@ -240,6 +240,11 @@ class HeadSession:
 
         self._skids(before, after, dones)
 
+        self.after_step(dones, infos)
+
+    def after_step(self, dones: np.ndarray, infos: list[dict]) -> None:
+        """Hook for subclasses (race/session.py); runs after every step with its dones and infos."""
+
     def _skids(self, before: Snapshot, after: Snapshot, dones: np.ndarray) -> None:
         p = self.env.state["veh"]
 

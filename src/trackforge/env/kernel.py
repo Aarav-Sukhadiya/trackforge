@@ -60,6 +60,8 @@ class TrackBank:
 
         self.edges = np.zeros((n, 2 * MAX_POINTS, 2))
 
+        self.edge_open = np.zeros((n, 2 * MAX_POINTS), np.bool_)
+
         self.npts = np.zeros(n, np.int64)
 
         self.length = np.zeros(n)
@@ -102,7 +104,12 @@ class TrackBank:
 
         self.half_w[i] = track.width / 2
 
-        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i])
+        self.edge_open[i] = False
+
+        if track.edge_open is not None:
+            self.edge_open[i, : 2 * n] = track.edge_open
+
+        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i], self.edge_open[i])
 
         if not ok:
             raise ValueError("track does not fit the rangefinder grid")
@@ -127,7 +134,7 @@ class TrackBank:
 
 
 @njit(cache=True)
-def build_grid(edges, n, origin, dims, start, items):
+def build_grid(edges, n, origin, dims, start, items, open_):
     lo_x = edges[0, 0]
 
     lo_y = edges[0, 1]
@@ -175,6 +182,9 @@ def build_grid(edges, n, origin, dims, start, items):
             count[:] = 0
 
         for seg in range(2 * n):
+            if open_[seg]:
+                continue
+
             a, b = segment_ends(seg, n)
 
             x0 = int((min(edges[a, 0], edges[b, 0]) - origin[0]) / GRID_M)
@@ -562,6 +572,79 @@ def reset_cars(
         observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], n, length[i], half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
 
         track_stats(obs[i], ef[i], ei[i], stats_min[i], stats_max[i], stats_sum[i], stats_sq[i], lo, hi)
+
+
+@njit(parallel=True, cache=True)
+def place_cars(
+    which, k_idx, lat_off, s_prog, phys, veh, ef, ei, wsurf, obs, stats_min, stats_max, stats_sum, stats_sq, lo, hi,
+    center, tangent, normal, kappa, s, surface, edges, npts, length, half_w, origin, dims, start, items, grass_limit,
+):
+    # Race mode only (race/env.py): like reset_cars, but stopped at centreline index k with a lateral
+    # offset and a given progress, for grid places and respawns. Training never calls it.
+    for w in prange(len(which)):
+        i = which[w]
+
+        n = npts[i]
+
+        k = k_idx[w]
+
+        x = center[i, k, 0] + normal[i, k, 0] * lat_off[w]
+
+        y = center[i, k, 1] + normal[i, k, 1] * lat_off[w]
+
+        V.reset_state(phys[i], x, y, math.atan2(tangent[i, k, 1], tangent[i, k, 0]))
+
+        ef[i, :] = 0.0
+
+        ef[i, ON_PREV] = 1.0
+
+        ef[i, S_LOC] = s[i, k]
+
+        ef[i, S_PROG] = s_prog[w]
+
+        ef[i, S_MAX] = s_prog[w]
+
+        ef[i, LAT] = lat_off[w]
+
+        limit = ei[i, STEP_LIMIT]
+
+        ei[i, :] = 0
+
+        ei[i, STEP_LIMIT] = limit
+
+        ei[i, IDX] = k
+
+        stats_min[i, :] = 0.0
+
+        stats_max[i, :] = 0.0
+
+        stats_sum[i, :] = 0.0
+
+        stats_sq[i, :] = 0.0
+
+        update_surfaces(phys[i], veh[i], wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_w[i], k)
+
+        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], n, length[i], half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
+
+        track_stats(obs[i], ef[i], ei[i], stats_min[i], stats_max[i], stats_sum[i], stats_sq[i], lo, hi)
+
+
+@njit(parallel=True, cache=True)
+def rebase_laps(which, phys, veh, ef, ei, wsurf, obs, kappa, edges, npts, length, half_w, origin, dims, start, items, grass_limit):
+    # Race mode only: a car that finished a lap keeps its physics state; its progress moves back by
+    # one lap so the next lap starts seamlessly (the "lap fraction remaining" input reads 1 again).
+    for w in prange(len(which)):
+        i = which[w]
+
+        L = length[i]
+
+        ef[i, S_PROG] -= L
+
+        ef[i, S_MAX] -= L
+
+        ei[i, STEPS] = 0
+
+        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], npts[i], L, half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
 
 
 @njit(parallel=True, cache=True)

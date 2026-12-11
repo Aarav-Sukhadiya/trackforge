@@ -17,6 +17,10 @@ FPS = 60
 
 HELP = "space pause  n step  +/- speed  c camera  v speed overlay  esc quit"
 
+RACE_HELP = "1-9 follow car  0 leader  space pause  +/- speed  c camera  v overlay  esc quit"
+
+OUT_GREY = (120, 120, 125)
+
 STEER_RATE = 3.0
 
 
@@ -179,8 +183,12 @@ class App:
         if manual:
             self.manual_input(frame_dt)
 
+    def manual_command(self) -> np.ndarray:
+        """The (steer, pedal) row the keyboard or gamepad writes."""
+        return self.session.driver.command[0]
+
     def manual_input(self, frame_dt: float) -> None:
-        cmd = self.session.driver.command
+        cmd = self.manual_command()
 
         target = float(rl.is_key_down(rl.KEY_LEFT) or rl.is_key_down(rl.KEY_A)) - float(rl.is_key_down(rl.KEY_RIGHT) or rl.is_key_down(rl.KEY_D))
 
@@ -198,9 +206,9 @@ class App:
 
         step = STEER_RATE * frame_dt
 
-        cmd[0, 0] += float(np.clip(target - cmd[0, 0], -step, step))
+        cmd[0] += float(np.clip(target - cmd[0], -step, step))
 
-        cmd[0, 1] = pedal
+        cmd[1] = pedal
 
     def record(self, path: str, max_seconds: float, stop_after_laps: int | None = 1, scale: int = 2) -> dict:
         rl.set_trace_log_level(rl.LOG_ERROR)
@@ -293,3 +301,99 @@ class App:
         ms = np.array(times[30:]) * 1000
 
         return {"frames": len(ms), "mean_ms": round(float(ms.mean()), 3), "p99_ms": round(float(np.percentile(ms, 99)), 3), "max_ms": round(float(ms.max()), 3), "fps_capacity": round(1000 / float(ms.mean()), 1), "frames_over_16_7ms": int((ms > 1000 / FPS).sum())}
+
+
+class RaceApp(App):
+    """Head mode for a race: every car, checkpoint gates, standings, countdown and results."""
+
+    def __init__(self, session, width: int = 1280, height: int = 720, labels: dict | None = None):
+        super().__init__(session, width, height, labels)
+
+        self.player = next((i for i, e in enumerate(session.entrants) if e.is_player), None)
+
+        self.follow = self.player
+
+    def target(self) -> int:
+        return self.follow if self.follow is not None else self.session.standings()[0]
+
+    def manual_command(self) -> np.ndarray:
+        return self.session.entrants[self.player].driver.command
+
+    def handle_keys(self, manual: bool, frame_dt: float, height: int) -> None:
+        super().handle_keys(self.player is not None, frame_dt, height)
+
+        n = len(self.session.entrants)
+
+        for k in range(1, 10):
+            if k <= n and rl.is_key_pressed(rl.KEY_ZERO + k):
+                self.follow = k - 1
+
+        if rl.is_key_pressed(rl.KEY_ZERO):
+            self.follow = None
+
+    def color(self, i: int) -> tuple:
+        st, base = self.session.status[i], self.session.entrants[i].color
+
+        if st.finished_t is None and not st.dnf:
+            return base
+
+        return tuple((b + g) // 2 for b, g in zip(base, OUT_GREY, strict=True))
+
+    def rows(self) -> list[dict]:
+        race = self.session
+
+        order = race.standings()
+
+        leader = order[0]
+
+        out = []
+
+        for pos, i in enumerate(order, 1):
+            st = race.status[i]
+
+            if st.finished_t is not None:
+                gap = "FIN"
+            elif st.dnf:
+                gap = "DNF"
+            elif i == leader:
+                gap = "LEAD"
+            elif race.status[leader].laps > st.laps and race.status[leader].finished_t is None:
+                gap = f"+{race.status[leader].laps - st.laps} lap"
+            else:
+                g = race.gap(i, leader)
+
+                gap = "--" if g is None else f"+{g:.1f}"
+
+            out.append({"pos": pos, "car": i, "name": race.entrants[i].name, "color": self.color(i), "gap": gap, "lap": st.laps, "out": st.dnf or st.finished_t is not None})
+
+        return out
+
+    def frame(self, frame_dt: float, width: int, height: int, hud: Hud) -> None:
+        race = self.session
+
+        alpha = race.advance(frame_dt)
+
+        n = len(race.entrants)
+
+        views = [race.view(i, alpha) for i in range(n)]
+
+        car = self.target()
+
+        self.scene.update_smoke(frame_dt * race.speed if not race.paused else 0.0, views[car], range(n))
+
+        rl.clear_background((40, 100, 46, 255))
+
+        camera = self.camera.make(views[car], frame_dt)
+
+        rl.begin_mode_3d(camera)
+
+        self.scene.draw(views[car], [(views[i], i, (*self.color(i), 255)) for i in range(n) if i != car] + [(views[car], car, (*self.color(car), 255))])
+
+        rl.end_mode_3d()
+
+        for i, v in enumerate(views):
+            p = rl.get_world_to_screen(rl.Vector3(v["x"], v["y"], 0.0), camera)
+
+            rl.draw_text(race.entrants[i].name, int(p.x) + 12, int(p.y) - 22, 16, (255, 255, 255, 220))
+
+        hud.draw_race(views, car, {**self.labels, "camera": self.camera.mode}, self.rows())

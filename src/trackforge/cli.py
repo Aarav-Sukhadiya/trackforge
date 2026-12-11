@@ -560,5 +560,95 @@ def env_solvability(
     typer.echo(json.dumps(result, indent=1))
 
 
+race_app = typer.Typer(no_args_is_help=True, help="Race mode: trained models racing on hand-built demo tracks.")
+
+app.add_typer(race_app, name="race")
+
+
+@race_app.command("tracks")
+def race_tracks(
+    png_dir: Annotated[Path | None, typer.Option(help="Also draw each track to <dir>/<name>.png.")] = None,
+    check_unseen: Annotated[bool, typer.Option(help="Compare each track's features with every training and validation track; exit 1 if one is too close.")] = False,
+):
+    """List the demo tracks with their length, width and difficulty."""
+    from trackforge.gen.plot import grid_figure
+    from trackforge.race.tracks import demo_track_names, load_demo_track
+    from trackforge.score.scorer import load_scorer
+
+    scorer = load_scorer(2)
+
+    for name in demo_track_names():
+        track = load_demo_track(name)
+
+        score = scorer.score(track)
+
+        crossing = track.edge_open is not None
+
+        typer.echo(f"{name:15s} {track.length:7.0f} m  width {track.width:4.1f} m  D {score.difficulty:5.1f}  T{score.tier}{'  crossing' if crossing else ''}")
+
+        if png_dir:
+            png_dir.mkdir(parents=True, exist_ok=True)
+
+            grid_figure([(track, f"{name} · {track.length:.0f} m · D {score.difficulty:.0f}")], png_dir / f"{name}.png", cols=1)
+
+    if check_unseen:
+        from trackforge.race.unseen import unseen_report
+
+        rows = unseen_report({name: load_demo_track(name) for name in demo_track_names()})
+
+        typer.echo(f"\nnearest training/validation track (z-scored features); typical gap between training tracks {rows[0]['typical_nn']:.3f}")
+
+        for row in rows:
+            typer.echo(f"{row['name']:15s} nearest {row['nn_distance']:.3f}  {'unseen' if row['unseen'] else 'TOO CLOSE: redesign'}")
+
+        if not all(row["unseen"] for row in rows):
+            raise typer.Exit(1)
+
+
+
+@race_app.command("run")
+def race_run(
+    track: Annotated[str, typer.Option(help="Demo track: chicane-alley, crossover, gauntlet, speedway or twister.")],
+    laps: Annotated[int, typer.Option(help="Laps to race.")] = 3,
+    player: Annotated[bool, typer.Option(help="Add your own car (arrows/WASD or a gamepad), starting at the back.")] = False,
+    cars: Annotated[str | None, typer.Option(help="Comma-separated subset of the field, by name or run id.")] = None,
+    field: Annotated[Path | None, typer.Option(help="Field YAML (default configs/race/field.yaml).")] = None,
+    headless: Annotated[bool, typer.Option(help="Run the race without a window and print the results.")] = False,
+    width: Annotated[int, typer.Option(help="Window width.")] = 1280,
+    height: Annotated[int, typer.Option(help="Window height.")] = 720,
+):
+    """Race trained models (and optionally yourself) on a demo track."""
+    from trackforge.race.field import FIELD, load_field
+    from trackforge.race.session import RaceSession
+    from trackforge.race.tracks import load_demo_track
+
+    if headless and player:
+        raise typer.BadParameter("--player needs a window; drop --headless")
+
+    try:
+        demo = load_demo_track(track)
+
+        entrants, warnings = load_field(field or FIELD, cars.split(",") if cars else None, player)
+    except ValueError as error:
+        typer.echo(str(error), err=True)
+
+        raise typer.Exit(2) from None
+
+    for warning in warnings:
+        typer.echo(f"warning: {warning}", err=True)
+
+    session = RaceSession(demo, entrants, laps)
+
+    if headless:
+        while session.phase != "done":
+            session.step()
+    else:
+        from trackforge.render.app import RACE_HELP, RaceApp
+
+        RaceApp(session, width, height, {"track": track, "help": RACE_HELP + ("  arrows/WASD drive" if player else "")}).run()
+
+    typer.echo(json.dumps(session.results(), indent=1))
+
+
 if __name__ == "__main__":
     app()
