@@ -560,5 +560,36 @@ def env_solvability(
     typer.echo(json.dumps(result, indent=1))
 
 
+race_app = typer.Typer(no_args_is_help=True, help="Race mode: trained models racing on hand-built demo tracks.")
+
+app.add_typer(race_app, name="race")
+
+
+@race_app.command("tracks")
+def race_tracks(
+    png_dir: Annotated[Path | None, typer.Option(help="Also draw each track to <dir>/<name>.png.")] = None,
+):
+    """List the demo tracks with their length, width and difficulty."""
+    from trackforge.gen.plot import grid_figure
+    from trackforge.race.tracks import demo_track_names, load_demo_track
+    from trackforge.score.scorer import load_scorer
+
+    scorer = load_scorer(2)
+
+    for name in demo_track_names():
+        track = load_demo_track(name)
+
+        score = scorer.score(track)
+
+        crossing = track.edge_open is not None
+
+        typer.echo(f"{name:15s} {track.length:7.0f} m  width {track.width:4.1f} m  D {score.difficulty:5.1f}  T{score.tier}{'  crossing' if crossing else ''}")
+
+        if png_dir:
+            png_dir.mkdir(parents=True, exist_ok=True)
+
+            grid_figure([(track, f"{name} · {track.length:.0f} m · D {score.difficulty:.0f}")], png_dir / f"{name}.png", cols=1)
+
+
 if __name__ == "__main__":
     app()
