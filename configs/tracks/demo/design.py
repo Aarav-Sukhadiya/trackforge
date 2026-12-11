@@ -77,14 +77,18 @@ def speedway():
 
 def twister():
     th = np.linspace(0, 2 * math.pi, 400, endpoint=False)
-    r = 215 + 22 * np.sin(9 * th) + 12 * np.sin(14 * th + 1.0)
+    # The wiggle fades out around theta = 0 so the start line sits on a straight-ish arc.
+    x = np.clip((np.abs((th + math.pi) % (2 * math.pi) - math.pi) - 0.12) / 0.5, 0.0, 1.0)
+    fade = x * x * (3 - 2 * x)
+    # A 52 m straight (the polar line x = 215) for the start line, then the circle with its wiggle.
+    r = 215 / np.cos(np.minimum(np.abs((th + math.pi) % (2 * math.pi) - math.pi), 0.12)) + fade * (16 * np.sin(9 * th) + 8 * np.sin(14 * th + 1.0))
     return np.column_stack([r * np.cos(th), r * np.sin(th)])
 
 
 def crossover():
-    h = 180
+    h = 200
     verts = [(-h, -h), (h, h), (h, 55), (h + 40, 30), (h - 5, 0), (h + 40, -30), (h, -55), (h, -h), (-h, h), (-h, 60), (-h - 45, 20), (-h - 45, -20), (-h, -60)]
-    radii = [13, 13, 12, 12, 12, 12, 12, 13, 13, 12, 14, 14, 12]
+    radii = [28, 28, 12, 12, 12, 12, 12, 28, 28, 12, 14, 14, 12]
     return fillet(verts, radii)
 
 

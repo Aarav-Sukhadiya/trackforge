@@ -1,6 +1,12 @@
 # Race mode: trained models racing on hand-built demo tracks
 
-Date: 2026-12-11. Status: design, awaiting approval.
+Date: 2026-12-11. Status: approved and built (plan: `docs/superpowers/plans/2026-12-11-race-mode.md`).
+
+**Amendments made while planning and building:**
+- The CLI is `trackforge race run --track ...` and `trackforge race tracks ...` (a Typer group).
+- The unseen check compares with training (both stream caches) and validation tracks only; held-out tracks were never shown to a model and their access is restricted.
+- The race cap is 3 × laps × T\*₀ (the training per-lap time limit), not the controller's lap time.
+- Twister and Crossover were eased once after the first acceptance run (wider 135° corners on Crossover, gentler esses and a 52 m start straight on Twister), because no model finished them, against the intent that strong models mostly finish the four regular tracks. Acceptance after that: `uniform-300m-s0` drives clean laps on Speedway, Twister and Chicane Alley (3 of 4); on Crossover it finishes with 3 respawns; on Gauntlet every model is out.
 
 ## Intent
 
