@@ -568,6 +568,7 @@ app.add_typer(race_app, name="race")
 @race_app.command("tracks")
 def race_tracks(
     png_dir: Annotated[Path | None, typer.Option(help="Also draw each track to <dir>/<name>.png.")] = None,
+    check_unseen: Annotated[bool, typer.Option(help="Compare each track's features with every training and validation track; exit 1 if one is too close.")] = False,
 ):
     """List the demo tracks with their length, width and difficulty."""
     from trackforge.gen.plot import grid_figure
@@ -589,6 +590,19 @@ def race_tracks(
             png_dir.mkdir(parents=True, exist_ok=True)
 
             grid_figure([(track, f"{name} · {track.length:.0f} m · D {score.difficulty:.0f}")], png_dir / f"{name}.png", cols=1)
+
+    if check_unseen:
+        from trackforge.race.unseen import unseen_report
+
+        rows = unseen_report({name: load_demo_track(name) for name in demo_track_names()})
+
+        typer.echo(f"\nnearest training/validation track (z-scored features); typical gap between training tracks {rows[0]['typical_nn']:.3f}")
+
+        for row in rows:
+            typer.echo(f"{row['name']:15s} nearest {row['nn_distance']:.3f}  {'unseen' if row['unseen'] else 'TOO CLOSE: redesign'}")
+
+        if not all(row["unseen"] for row in rows):
+            raise typer.Exit(1)
 
 
 if __name__ == "__main__":
