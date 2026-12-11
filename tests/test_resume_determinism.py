@@ -130,10 +130,14 @@ CURRICULUM = ["env.kind=track", "env.source=curriculum", "env.curriculum.window=
 
 ADVERSARY = CURRICULUM + ["env.adversary.enabled=true", "env.adversary.start_frac=0.0", "env.adversary.slots=4", "env.adversary.min_batch=2"]
 
-KINDS = {"dummy": ["env.kind=dummy"], "track": ["env.kind=track"], "curriculum": CURRICULUM, "adversary": ADVERSARY}
+HYBRID = ["env.kind=track", "train.device=cuda", "train.rollout_device=cpu"]
+
+KINDS = {"dummy": ["env.kind=dummy"], "track": ["env.kind=track"], "curriculum": CURRICULUM, "adversary": ADVERSARY, "hybrid": HYBRID}
+
+CUDA_ONLY = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 
 
-@pytest.mark.parametrize("kind", list(KINDS))
+@pytest.mark.parametrize("kind", [pytest.param(k, marks=CUDA_ONLY) if k == "hybrid" else k for k in KINDS])
 def test_sigkill_then_resume_has_no_duplicated_steps(tmp_path, kind):
     small = SMALL + KINDS[kind] + ["env.track_workers=1"]
 

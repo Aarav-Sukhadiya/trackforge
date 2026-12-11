@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import pickle
@@ -14,7 +15,7 @@ from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 
 from trackforge.ckpt import store
-from trackforge.config import RunConfig, config_diff, config_hash, load_config, save_config
+from trackforge.config import RunConfig, TrainConfig, config_diff, config_hash, load_config, save_config
 from trackforge.env.factory import env_spec, make_vec_env
 from trackforge.telemetry import jsonl
 from trackforge.telemetry.log import get_logger, set_step, start_run_logging, stop_run_logging
@@ -35,6 +36,67 @@ class LinearSchedule:
 
     def __call__(self, progress_remaining: float) -> float:
         return self.start * progress_remaining
+
+
+ROLLOUT_METHODS = ("forward", "predict_values", "obs_to_tensor")
+
+
+class HybridPPO(PPO):
+    """PPO that collects rollouts with a CPU copy of the policy and runs the update on `device`.
+
+    Each rollout step asks the policy about one small batch (32 observations). On a GPU that costs
+    a fixed ~1.6 ms round trip per step (kernel launches plus device-to-host copies of actions,
+    values and log-probs, shared with other runs on the same GPU); the same forward pass on the
+    CPU takes ~0.3 ms. The update is large batched work and stays on the GPU. Before every rollout
+    the CPU copy gets the current weights, so it is always the policy being trained.
+
+    `self.policy` stays the real policy throughout, because the trainer callback saves checkpoints
+    inside `collect_rollouts` and SB3 saves `policy` and `policy.optimizer`. Only the methods the
+    rollout loop calls are redirected to the copy, and `self.device` is the CPU for that loop so
+    observations never go to the GPU. The copy is made with `deepcopy`, which draws no random
+    numbers, so a resumed run makes it at the same point of its RNG streams as an uninterrupted
+    one; action sampling uses the CPU torch generator, which checkpoints already save.
+    """
+
+    rollout_policy = None
+
+    def _excluded_save_params(self) -> list[str]:
+        return [*super()._excluded_save_params(), "rollout_policy"]
+
+    def collect_rollouts(self, env, callback, rollout_buffer, n_rollout_steps) -> bool:
+        if self.rollout_policy is None:
+            clone = copy.deepcopy(self.policy)
+
+            clone.optimizer = None
+
+            self.rollout_policy = clone.to("cpu")
+
+        cpu = self.rollout_policy
+
+        cpu.load_state_dict(self.policy.state_dict())
+
+        cpu.set_training_mode(False)
+
+        device = self.device
+
+        for name in ROLLOUT_METHODS:
+            setattr(self.policy, name, getattr(cpu, name))
+
+        self.device = torch.device("cpu")
+
+        try:
+            return super().collect_rollouts(env, callback, rollout_buffer, n_rollout_steps)
+        finally:
+            self.device = device
+
+            for name in ROLLOUT_METHODS:
+                self.policy.__dict__.pop(name, None)
+
+
+def algo_class(t: TrainConfig) -> type[PPO]:
+    hybrid = t.rollout_device == "cpu" and torch.device(t.device).type != "cpu"
+
+    return HybridPPO if hybrid else PPO
 
 
 class ResumeError(RuntimeError):
@@ -65,7 +127,7 @@ def build_model(cfg: RunConfig, env) -> PPO:
 
     lr = LinearSchedule(t.learning_rate) if t.lr_schedule == "linear" else t.learning_rate
 
-    return PPO(
+    return algo_class(t)(
         "MlpPolicy",
         env,
         n_steps=t.n_steps,
@@ -264,7 +326,7 @@ class Session:
 
         self.env.training = True
 
-        self.model = PPO.load(ckpt.path / "model.zip", env=self.env, device=self.cfg.train.device, force_reset=False)
+        self.model = algo_class(self.cfg.train).load(ckpt.path / "model.zip", env=self.env, device=self.cfg.train.device, force_reset=False)
 
         with np.load(ckpt.path / "env_state.npz") as data:
             self.base.set_state({k: data[k] for k in data.files})

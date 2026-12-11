@@ -130,6 +130,10 @@ class TrainConfig(Strict):
     ent_coef: float = 0.0
     net_arch: list[int] = [256, 256]
     device: str = "cpu"
+    # Where the policy runs while collecting rollouts. "same" uses `device`; "cpu" runs a CPU copy
+    # of the policy during rollouts and keeps the PPO update on `device` (the hybrid; see
+    # train/runner.py HybridPPO).
+    rollout_device: Literal["same", "cpu"] = "same"
     torch_threads: int = 4
     deterministic: bool = True
 
@@ -184,6 +188,10 @@ class RunConfig(Strict):
 
 UNHASHED = {"logging", "telemetry", "eval", "diagnostics", "runs_dir"}
 
+# Keys added after runs already existed: left out of the hash while they hold their default, so
+# the hashes of older runs (whose config.yaml lacks the key) do not change.
+HASH_DEFAULT_OMITTED = {("train", "rollout_device"): "same"}
+
 
 def load_config(path: str | Path, overrides: dict | None = None) -> RunConfig:
     data = yaml.safe_load(Path(path).read_text()) or {}
@@ -207,6 +215,10 @@ def save_config(cfg: RunConfig, path: str | Path) -> None:
 
 def config_hash(cfg: RunConfig) -> str:
     data = cfg.model_dump(mode="json", exclude=UNHASHED)
+
+    for (section, key), default in HASH_DEFAULT_OMITTED.items():
+        if data[section].get(key) == default:
+            del data[section][key]
 
     blob = json.dumps(data, sort_keys=True, separators=(",", ":"))
 
