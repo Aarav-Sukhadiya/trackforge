@@ -226,3 +226,45 @@ def test_domain_randomization_scales_the_right_parameters():
     assert V.engine_torque(q, 500.0) == pytest.approx(1.05 * V.engine_torque(P, 500.0))
 
     assert np.array_equal(np.delete(q, [V.MU_ASPHALT, V.MU_KERB, V.MU_GRASS, V.MASS, V.IZ, V.POWER_SCALE]), np.delete(P, [V.MU_ASPHALT, V.MU_KERB, V.MU_GRASS, V.MASS, V.IZ, V.POWER_SCALE]))
+
+
+def test_gearbox_follows_road_speed_not_wheelspin():
+    # Full throttle from rest spins the rear tyres far faster than the car moves. Shifting on
+    # rear-wheel speed then climbed to 6th by 7 km/h and hunted 5<->6 up to 100 km/h.
+    ph = rolling(0.0)
+
+    gears = []
+
+    for _ in range(int(30 * HZ)):
+        before = ph[V.GEAR]
+
+        V.substep(ph, P, 0.0, 1.0, ASPHALT, DT)
+
+        if ph[V.GEAR] > before:
+            road_rpm = max(ph[V.VX], 0.0) / P[V.WHEEL_R] * V.gear_ratio(P, ph[V.GEAR])
+
+            assert road_rpm > P[V.DOWNSHIFT], f"upshift {int(before)}->{int(ph[V.GEAR])} at {ph[V.VX] * 3.6:.1f} km/h"
+
+        if ph[V.VX] < 40 / 3.6:
+            assert ph[V.GEAR] == 1.0
+
+        gears.append(ph[V.GEAR])
+
+    assert (np.diff(gears) >= 0).all(), "gear hunting under steady full throttle"
+
+    assert gears[-1] == V.N_GEARS
+
+
+@pytest.mark.parametrize("surface", [0, 2])
+@pytest.mark.parametrize("pedal", [0.6, 1.0])
+def test_rev_limiter_holds_redline_under_wheelspin(surface, pedal):
+    ph = rolling(0.0)
+
+    peak = 0.0
+
+    for _ in range(int(10 * HZ)):
+        V.substep(ph, P, 0.0, pedal, np.full(4, surface, np.int64), DT)
+
+        peak = max(peak, ph[V.RPM])
+
+    assert peak <= P[V.REDLINE] * 1.01
