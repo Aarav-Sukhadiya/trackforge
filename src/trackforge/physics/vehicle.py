@@ -347,12 +347,19 @@ def substep(ph, p, steer_target, pedal, surface, dt):
 
     w_eng = max((ph[W2] + ph[W3]) / 2 * ratio, p[IDLE])
 
-    if w_eng >= p[UPSHIFT] and ph[GEAR] < N_GEARS:
+    # w_road is the engine speed with no wheel slip. Upshift when the engine reaches the shift
+    # point, but only if road speed keeps the next gear above the downshift point: shifting on
+    # rear-wheel speed alone climbed to 6th under wheelspin at walking pace.
+    w_road = max(max(vx, 0.0) / rw * ratio, p[IDLE])
+
+    up_road = w_road * gear_ratio(p, min(ph[GEAR] + 1.0, N_GEARS)) / ratio
+
+    if max(w_eng, w_road) >= p[UPSHIFT] and ph[GEAR] < N_GEARS and up_road > p[DOWNSHIFT]:
         ph[GEAR] += 1.0
-    elif w_eng <= p[DOWNSHIFT] and ph[GEAR] > 1.0:
+    elif w_road <= p[DOWNSHIFT] and ph[GEAR] > 1.0:
         lower = gear_ratio(p, ph[GEAR] - 1.0)
 
-        if w_eng * lower / ratio < p[UPSHIFT]:
+        if w_road * lower / ratio < p[UPSHIFT]:
             ph[GEAR] -= 1.0
 
     ratio = gear_ratio(p, ph[GEAR])
@@ -460,6 +467,13 @@ def substep(ph, p, steer_target, pedal, surface, dt):
         fric = brake_t + crr * fz * rw
 
         denom = iw + dt * rw * stiff
+
+        if tq > 0.0:
+            # Rev limiter: drive torque no larger than what brings this wheel to redline in this
+            # substep. A plain cut at redline overshot by ~30% in 1st under wheelspin.
+            cap = (p[REDLINE] / ratio - omega) * denom / dt + rw * fx0 + fric
+
+            tq = min(tq, max(cap, 0.0))
 
         tau = tq - rw * fx0
 
