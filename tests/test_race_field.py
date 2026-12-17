@@ -1,7 +1,7 @@
 import pytest
 import yaml
 
-from trackforge.race.field import PLAYER_COLOR, load_field
+from trackforge.race.field import FIELD, PLAYER_COLOR, RUNS, grid_score, load_field
 from trackforge.race.tracks import REPO
 
 HAVE_RUN = (REPO / "runs" / "uniform-300m-s0" / "best").exists()
@@ -39,9 +39,15 @@ def test_player_is_last_and_white():
 
 
 @pytest.mark.skipif(not HAVE_RUN, reason="needs the runs in configs/race/field.yaml")
-def test_default_field_is_ordered_by_validation_t4():
+def test_default_field_is_ordered_by_late_validation_t4():
     entrants, _ = load_field()
 
-    assert entrants[0].name == "300M s0" and entrants[-1].name in ("Curriculum", "Adversarial")
+    rows = yaml.safe_load(FIELD.read_text())["runs"]
+
+    score = {r.get("name", r["run"]): grid_score(RUNS / r["run"]) for r in rows if (RUNS / r["run"] / "best").exists()}
+
+    assert [e.name for e in entrants] == sorted(score, key=lambda name: -score[name])
+
+    assert entrants[-1].name in ("Curriculum", "Adversarial")
 
     assert len({e.color for e in entrants}) == len(entrants)

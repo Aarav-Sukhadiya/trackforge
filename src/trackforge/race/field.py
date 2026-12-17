@@ -1,6 +1,5 @@
 """The race grid: trained models from configs/race/field.yaml, plus an optional player car."""
 
-import json
 from pathlib import Path
 
 import yaml
@@ -17,10 +16,11 @@ PALETTE = [(230, 72, 30), (40, 140, 240), (250, 200, 40), (60, 200, 110), (200, 
 PLAYER_COLOR = (255, 255, 255)
 
 
-def best_t4(run_dir: Path) -> float:
-    path = run_dir / "best.json"
+def grid_score(run_dir: Path) -> float:
+    """Grid order: the run's late validation T4 average (evals/rank.py), not its best.json peak."""
+    from trackforge.evals.rank import late_t4
 
-    return float(json.loads(path.read_text())["summary"]["t4_completion"]) if path.exists() else 0.0
+    return late_t4(run_dir)["late_t4"] or 0.0
 
 
 def load_field(path: Path = FIELD, only: list[str] | None = None, player: bool = False, runs_dir: Path = RUNS) -> tuple[list, list[str]]:
@@ -43,7 +43,7 @@ def load_field(path: Path = FIELD, only: list[str] | None = None, player: bool =
 
             continue
 
-        rows.append((best_t4(run_dir), name, run_dir / "best"))
+        rows.append((grid_score(run_dir), name, run_dir / "best"))
 
     rows.sort(key=lambda r: -r[0])
 

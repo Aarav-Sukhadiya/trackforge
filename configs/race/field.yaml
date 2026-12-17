@@ -1,6 +1,6 @@
-# Default race grid: each run's validation-best checkpoint (runs/<run>/best). Ordered on the grid by
-# its best.json T4 completion, best first. Missing runs are skipped with a warning, so runs copied
-# from another machine (e.g. uniform-75m-*) can be added here.
+# Default race grid: each run's validation-best checkpoint (runs/<run>/best). Ordered on the grid by its
+# late validation T4 average (mean of the last quarter of full evals; `trackforge eval rank`), best first.
+# Missing runs are skipped with a warning, so runs copied from another machine (e.g. uniform-75m-*) can be added here.
 runs:
   - {run: uniform-300m-s0, name: "300M s0"}
   - {run: uniform-long-s0, name: "150M s0"}
