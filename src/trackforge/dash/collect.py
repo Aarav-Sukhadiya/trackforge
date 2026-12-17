@@ -1,8 +1,8 @@
 """Collect what the training dashboard shows from runs/<id>: validation evals, PPO update stats, run status.
 
 Everything is read-only. Runs are grouped into arms by their id without the `-s<seed>` suffix. A run
-counts towards its arm while it is running or done; runs stopped early (s4-s6 of uniform-100m-v2,
-stopped at a few M steps) are listed but left out of the arm statistics.
+counts towards its arm while it is running or done; runs stopped short of their planned total are listed
+but left out of the arm statistics.
 """
 
 import json
