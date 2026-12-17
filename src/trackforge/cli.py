@@ -385,6 +385,34 @@ def eval_compare(
     typer.echo(json.dumps(compare(run_dirs, which), indent=1))
 
 
+@eval_app.command("rank")
+def eval_rank(
+    run_dirs: list[Path],
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set (default: each run's eval.set).")] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON instead of a table.")] = False,
+):
+    """Rank runs by late validation T4 average (mean of the last quarter of full evals), not their best.json peak."""
+    from trackforge.evals.rank import rank
+
+    rows = rank(run_dirs, set_name)
+
+    if as_json:
+        typer.echo(json.dumps(rows, indent=1))
+
+        return
+
+    typer.echo(f"{'run':32s} {'late T4':>8s} {'n':>3s} {'peak T4':>8s} {'at step':>8s}")
+
+    for r in rows:
+        late = "-" if r["late_t4"] is None else f"{r['late_t4']:.3f}"
+
+        peak = "-" if r["peak_t4"] is None else f"{r['peak_t4']:.2f}"
+
+        step = "-" if r["last_step"] is None else f"{r['last_step'] / 1e6:.0f}M"
+
+        typer.echo(f"{r['run']:32s} {late:>8s} {r['n']:>3d} {peak:>8s} {step:>8s}")
+
+
 @eval_app.command("heldout")
 def eval_heldout(
     run_dir: Path,
@@ -401,6 +429,40 @@ def eval_heldout(
         typer.echo(str(error), err=True)
 
         raise typer.Exit(1) from None
+
+
+@app.command()
+def dash(
+    runs: Annotated[list[str] | None, typer.Argument(help="Run folders or patterns under runs/ (default: the uniform-100m-v2, g999-v2 and ent-v2 seed search).")] = None,
+    out: Annotated[Path, typer.Option(help="HTML file to write.")] = Path("runs/dashboard.html"),
+    watch: Annotated[int, typer.Option(help="Regenerate every N seconds (the page reloads itself at the same rate); 0 writes once.")] = 0,
+    serve: Annotated[int, typer.Option(help="Also serve the page at http://localhost:PORT/ (implies --watch 120 unless given).")] = 0,
+):
+    """Training dashboard: late vs peak T4 per seed and arm, validation curves, T4 failure modes and PPO update stats."""
+    import time
+
+    from trackforge.dash.collect import DEFAULT_PATTERNS, resolve
+    from trackforge.dash.render import serve as serve_page
+    from trackforge.dash.render import write
+
+    if serve:
+        watch = watch or 120
+
+        serve_page(out, serve)
+
+        typer.echo(f"serving http://localhost:{serve}/")
+
+    while True:
+        dirs = resolve(Path("runs"), runs or DEFAULT_PATTERNS)
+
+        data = write(dirs, out, watch)
+
+        typer.echo(f"{time.strftime('%H:%M:%S')} wrote {out} ({len(data['runs'])} runs, {len(data['arms'])} arms)")
+
+        if not watch:
+            return
+
+        time.sleep(watch)
 
 
 @app.command()
