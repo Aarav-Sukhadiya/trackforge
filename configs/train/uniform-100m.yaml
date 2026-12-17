@@ -1,0 +1,24 @@
+# Seed search: uniform arm, run in batches of new seeds (4, 5, 6, ...) to find the strongest single model.
+# Each run is stopped at 100M steps unless its validation best is still moving (a new best in the last 15M
+# steps); then it continues, up to the planned 200M. The plan is 200M, not 100M, because the learning rate
+# falls linearly to 0 at the planned total, and a run planned for 100M could not usefully be extended.
+# Light evaluation: a snapshot (and so a full val-v2 eval) every 5M steps, no 1M quick evals, no videos.
+name: uniform-100m
+seed: 4
+env:
+  kind: track
+  n_envs: 32
+  source: uniform
+  score_version: 2
+train:
+  total_timesteps: 200_000_000
+  device: cuda
+  rollout_device: cpu
+  torch_threads: 2
+ckpt:
+  every_steps: 5_000_000
+eval:
+  enabled: true
+  set: val-v2
+  threads: 2
+  videos: false
