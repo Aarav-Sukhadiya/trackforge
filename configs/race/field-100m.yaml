@@ -1,0 +1,11 @@
+# Race grid for the 100M seed search: the new runs' validation-best checkpoints plus the previous best model
+# (300M s0, trained before the 2026-12-12 gearbox fix) as the one to beat. Ordered on the grid by late
+# validation T4 average (`trackforge eval rank`); runs without a best checkpoint yet are skipped with a warning.
+runs:
+  - {run: uniform-g999-v2-s4, name: "g999 s4"}
+  - {run: uniform-g999-v2-s5, name: "g999 s5"}
+  - {run: uniform-g999-v2-s6, name: "g999 s6"}
+  - {run: uniform-ent-v2-s4, name: "ent s4"}
+  - {run: uniform-ent-v2-s5, name: "ent s5"}
+  - {run: uniform-ent-v2-s6, name: "ent s6"}
+  - {run: uniform-300m-s0, name: "300M s0 (old)"}

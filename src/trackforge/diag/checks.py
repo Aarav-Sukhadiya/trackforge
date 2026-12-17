@@ -342,10 +342,6 @@ def resume_continuity(episodes: list[dict], events: list[dict]) -> dict:
 DUMMY_SPEC = EnvSpec(dummy.OBS_NAMES, dummy.OBS_BOUNDS, dummy.ZERO_VARIANCE_EXEMPT, dummy.SCORE_VERSION, None)
 
 
-def not_yet(milestone: str) -> dict:
-    return _result([], f"not applicable until {milestone}", skipped=True)
-
-
 def run_checks(
     episodes: Iterable[dict],
     events: list[dict] | None = None,

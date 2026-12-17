@@ -23,12 +23,6 @@ app.add_typer(gen, name="gen")
 app.add_typer(score_app, name="score")
 
 
-def _not_yet(milestone: str) -> None:
-    typer.echo(f"Not implemented yet: arrives in {milestone}.", err=True)
-
-    raise typer.Exit(2)
-
-
 def _overrides(values: list[str]) -> dict:
     out = {}
 

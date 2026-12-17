@@ -242,8 +242,6 @@ def reweighted(scorer: Scorer, version: int, weights: dict, calibration: dict) -
 def run_calibration(ckpt: Path, out_name: str, n: int = N_TRACKS, attempts: int = ATTEMPTS, directory: Path = CALIB_DIR) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
 
-    tracks_path = directory / "tracks.npz"
-
     data = load_tracks(directory, n)
 
     result = attempt_tracks(ckpt, data, attempts)

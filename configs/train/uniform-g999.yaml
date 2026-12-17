@@ -1,0 +1,24 @@
+# Fix arm for the seed search: gamma 0.995 -> 0.999. Progress reward per lap is fixed, so the only push for speed is
+# discounting; at 0.995 (6.7 s horizon) a crash costs ~7 s of reward plus 10, so the agent accepts ~1% crash risk
+# per corner, capping T4 completion. At 0.999 (33 s, about a lap) a crash costs the rest of the lap.
+# Same schedule as uniform-100m.yaml: planned 200M, stopped at 100M unless still improving; light evaluation.
+name: uniform-g999
+seed: 4
+env:
+  kind: track
+  n_envs: 32
+  source: uniform
+  score_version: 2
+train:
+  total_timesteps: 200_000_000
+  device: cuda
+  rollout_device: cpu
+  torch_threads: 2
+  gamma: 0.999
+ckpt:
+  every_steps: 5_000_000
+eval:
+  enabled: true
+  set: val-v2
+  threads: 2
+  videos: false
