@@ -305,7 +305,8 @@ def edges_meet(left: np.ndarray, right: np.ndarray) -> bool:
     return bool(validity.edges_cross(starts, ends, np.repeat(np.arange(2), count), np.tile(np.arange(count), 2), count, validity.INTERSECT_CELL_M))
 
 
-def build_featured(track: Track, plan: FeaturePlan, road: tuple[np.ndarray, np.ndarray, np.ndarray], car: CarParams) -> Track | None:
+def build_featured(track: Track, plan: FeaturePlan, road: tuple[np.ndarray, np.ndarray, np.ndarray], car: CarParams | None) -> Track | None:
+    """Put a plan on the track. Without a car the safe-line proof is skipped (plans already proven once)."""
     half_left, half_right, island = road
 
     rocks = np.zeros((len(plan.boulders), 5))
@@ -333,9 +334,9 @@ def build_featured(track: Track, plan: FeaturePlan, road: tuple[np.ndarray, np.n
         track, left=left, right=right, half_left=half_left, half_right=half_right, island=island, boulders=rocks, track_version=2
     )
 
-    out.line = safe_line(out, car)
+    out.line = None if car is None else safe_line(out, car)
 
-    return None if out.line is None else out
+    return out if car is None or out.line is not None else None
 
 
 def road_room(track: Track) -> tuple[np.ndarray, np.ndarray]:
@@ -513,22 +514,41 @@ def plan_features(track: Track, tier: int, rng: np.random.Generator, room=None) 
     return plan
 
 
-def decorated(track: Track, tier: int, car: CarParams) -> tuple[Track, FeaturePlan] | None:
+def one_try(track: Track, tier: int, k: int, car: CarParams | None, room=None) -> tuple[Track, FeaturePlan] | None:
+    room = road_room(track) if room is None else room
+
+    rng = np.random.default_rng(np.random.SeedSequence([track.split, track.seed, track.attempt, FEATURE_TAG, k]))
+
+    plan = plan_features(track, tier, rng, room)
+
+    road = None if plan is None else shape_road(track, plan, room)
+
+    out = None if road is None else build_featured(track, plan, road, car)
+
+    return None if out is None else (out, plan)
+
+
+def decorated(track: Track, tier: int, car: CarParams) -> tuple[Track, FeaturePlan, int] | None:
+    """The featured track, its plan and which try worked."""
     room = road_room(track)
 
     for k in range(MAX_TRIES):
-        rng = np.random.default_rng(np.random.SeedSequence([track.split, track.seed, track.attempt, FEATURE_TAG, k]))
+        got = one_try(track, tier, k, car, room)
 
-        plan = plan_features(track, tier, rng, room)
-
-        road = None if plan is None else shape_road(track, plan, room)
-
-        out = None if road is None else build_featured(track, plan, road, car)
-
-        if out is not None:
-            return out, plan
+        if got is not None:
+            return *got, k
 
     return None
+
+
+def redecorate(track: Track, tier: int, k: int) -> Track:
+    """Rebuild a try that `decorated` accepted before, without its safe line."""
+    got = one_try(track, tier, k, None)
+
+    if got is None:
+        raise ValueError(f"try {k} of tier {tier} does not fit track split {track.split} seed {track.seed}")
+
+    return got[0]
 
 
 def decorate(track: Track, tier: int, car: CarParams) -> Track | None:

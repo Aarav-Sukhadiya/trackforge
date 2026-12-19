@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import numpy as np
 from numba import njit
 
+from trackforge.gen.safeline import RESAMPLE_STEP, ensure_line, line_geometry
+from trackforge.gen.track import Track
 from trackforge.physics.car import CarParams
 from trackforge.physics.limits import corner_speed_limit, max_accel, max_brake
 
@@ -102,3 +104,25 @@ def speed_profile(kappa: np.ndarray, length: float, car: CarParams, mu: float | 
     v0 = standing_start(v, kappa, ds, kernel, mu)
 
     return SpeedProfile(v=v, v0=v0, vlim=vlim, ds=ds, t_star=lap_time(v, ds, v[0]), t_star0=lap_time(v0, ds, v[0]))
+
+
+@dataclass
+class LineSpeed:
+    v: np.ndarray  # target speed at every centreline point
+    t_star: float
+    t_star0: float
+
+
+def line_speed(track: Track, car: CarParams, mu: float | None = None) -> LineSpeed:
+    """Speed profile along the track's safe line, mapped back to centreline points."""
+    geo = line_geometry(track, ensure_line(track, car))
+
+    profile = speed_profile(geo["kappa"], geo["length"], car, mu)
+
+    knots = np.append(np.arange(0, track.n, RESAMPLE_STEP), track.n)
+
+    station = knots[geo["segment"]] + geo["frac"] * np.diff(knots)[geo["segment"]]
+
+    v = np.interp(np.arange(track.n), np.append(station, track.n), np.append(profile.v, profile.v[0]))
+
+    return LineSpeed(v, profile.t_star, profile.t_star0)

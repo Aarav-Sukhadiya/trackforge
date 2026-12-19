@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from trackforge.gen.features import decorated, redecorate
 from trackforge.gen.generate import generate, try_generate
 from trackforge.gen.params import TrackParams, random_params
 from trackforge.gen.track import Track
@@ -51,8 +52,18 @@ ITEM_DTYPE = np.dtype(
 )
 
 
-def make_item(version: int, tier: int, env: int, c: int) -> np.void:
+# Track version 2 also stores which try of gen/features.py fitted, so a reset need not search again.
+FEATURED_DTYPE = np.dtype([*ITEM_DTYPE.descr, ("feature_try", np.int64)])
+
+
+def item_dtype(track_version: int) -> np.dtype:
+    return ITEM_DTYPE if track_version == 1 else FEATURED_DTYPE
+
+
+def make_item(version: int, tier: int, env: int, c: int, track_version: int = 1) -> np.void:
     scorer = load_scorer(version)
+
+    feature_try = 0
 
     if tier == UNIFORM:
         for k in range(MAX_UNIFORM_TRIES):
@@ -64,6 +75,11 @@ def make_item(version: int, tier: int, env: int, c: int) -> np.void:
 
             track = try_generate(seed, params, TRAINING_SPLIT, car=scorer.car)
 
+            if track is not None and track_version > 1:
+                got = decorated(track, scorer.score(track).tier, scorer.car)
+
+                track, _, feature_try = got or (None, None, 0)
+
             if track is not None:
                 break
         else:
@@ -73,11 +89,14 @@ def make_item(version: int, tier: int, env: int, c: int) -> np.void:
 
         tries = k + 1
     else:
-        result = sample(scorer, tier, TRAINING_SPLIT, stream=(env,), index=c)
+        result = sample(scorer, tier, TRAINING_SPLIT, stream=(env,), index=c, track_version=track_version)
 
-        track, score, tries = result.track, result.score, result.tries
+        track, score, tries, feature_try = result.track, result.score, result.tries, result.feature_try
 
-    item = np.zeros((), ITEM_DTYPE)
+    item = np.zeros((), item_dtype(track_version))
+
+    if track_version > 1:
+        item["feature_try"] = feature_try
 
     item["seed"] = track.seed
 
@@ -98,13 +117,17 @@ def make_item(version: int, tier: int, env: int, c: int) -> np.void:
     return item
 
 
-def item_track(item, version: int, offsets: np.ndarray | None = None) -> Track:
+def item_track(item, version: int, offsets: np.ndarray | None = None, track_version: int = 1) -> Track:
+    """Rebuild an item's track. Featured tracks come without their safe line (gen/safeline.py ensure_line)."""
     params = TrackParams.from_dict(dict(zip(PARAM_NAMES, item["params"].tolist(), strict=True)))
 
     if offsets is None:
         track = generate(int(item["seed"]), params, TRAINING_SPLIT, car=load_scorer(version).car)
     else:
         track = generate(int(item["seed"]), params, TRAINING_SPLIT, np.asarray(offsets, float), car=load_scorer(version).car, reseed=False)
+
+    if track_version > 1:
+        track = redecorate(track, int(item["tier"]), int(item["feature_try"]))
 
     track.difficulty = float(item["difficulty"])
 
@@ -113,19 +136,21 @@ def item_track(item, version: int, offsets: np.ndarray | None = None) -> Track:
     return track
 
 
-def chunk_path(root: Path, version: int, tier: int, env: int, chunk: int) -> Path:
+def chunk_path(root: Path, version: int, tier: int, env: int, chunk: int, track_version: int = 1) -> Path:
     source = "u" if tier == UNIFORM else f"t{tier}"
 
-    return root / f"v{version}" / f"{source}-e{env}-c{chunk}.npy"
+    folder = f"v{version}" if track_version == 1 else f"v{version}-t{track_version}"
+
+    return root / folder / f"{source}-e{env}-c{chunk}.npy"
 
 
-def compute_chunk(root: str, version: int, tier: int, env: int, chunk: int) -> np.ndarray:
-    items = np.zeros(CHUNK, ITEM_DTYPE)
+def compute_chunk(root: str, version: int, tier: int, env: int, chunk: int, track_version: int = 1) -> np.ndarray:
+    items = np.zeros(CHUNK, item_dtype(track_version))
 
     for k in range(CHUNK):
-        items[k] = make_item(version, tier, env, chunk * CHUNK + k)
+        items[k] = make_item(version, tier, env, chunk * CHUNK + k, track_version)
 
-    path = chunk_path(Path(root), version, tier, env, chunk)
+    path = chunk_path(Path(root), version, tier, env, chunk, track_version)
 
     path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -139,8 +164,10 @@ def compute_chunk(root: str, version: int, tier: int, env: int, chunk: int) -> n
 
 
 class TrackStreams:
-    def __init__(self, version: int, workers: int = 2, root: str | Path = CACHE_DIR, keep: int = 4):
+    def __init__(self, version: int, workers: int = 2, root: str | Path = CACHE_DIR, keep: int = 4, track_version: int = 1):
         self.version = version
+
+        self.track_version = track_version
 
         self.root = Path(root)
 
@@ -169,10 +196,10 @@ class TrackStreams:
         if self.pool is None or key in self.chunks or key in self.pending:
             return
 
-        if chunk_path(self.root, self.version, tier, env, chunk).exists():
+        if chunk_path(self.root, self.version, tier, env, chunk, self.track_version).exists():
             return
 
-        self.pending[key] = self.pool.submit(compute_chunk, str(self.root), self.version, tier, env, chunk)
+        self.pending[key] = self.pool.submit(compute_chunk, str(self.root), self.version, tier, env, chunk, self.track_version)
 
     def _chunk(self, tier: int, env: int, chunk: int) -> np.ndarray:
         key = (tier, env, chunk)
@@ -182,14 +209,14 @@ class TrackStreams:
 
         future = self.pending.pop(key, None)
 
-        path = chunk_path(self.root, self.version, tier, env, chunk)
+        path = chunk_path(self.root, self.version, tier, env, chunk, self.track_version)
 
         if future is not None:
             items = future.result()
         elif path.exists():
             items = np.load(path)
         else:
-            items = compute_chunk(str(self.root), self.version, tier, env, chunk)
+            items = compute_chunk(str(self.root), self.version, tier, env, chunk, self.track_version)
 
         stale = [k for k in self.chunks if k[:2] == (tier, env) and k[2] < chunk - self.keep]
 

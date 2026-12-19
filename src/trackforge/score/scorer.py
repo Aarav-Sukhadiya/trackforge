@@ -9,7 +9,7 @@ from trackforge.gen.params import TrackParams
 from trackforge.gen.track import Track
 from trackforge.physics.car import CarParams, nominal_car
 from trackforge.score.features import DIRECTIONS, EXTRA_FEATURES, FEATURES, compute_features, extra_features
-from trackforge.score.profile import speed_profile
+from trackforge.score.profile import line_speed, speed_profile
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -67,6 +67,12 @@ def raw_features(track: Track, car: CarParams, names: list[str] = FEATURES) -> t
 
     if any(name in EXTRA_FEATURES for name in names):
         features.update(extra_features(track.kappa, track.length))
+
+    if track.track_version > 1:
+        # Difficulty describes the corners, as on plain tracks; the ideal times allow for dodging.
+        along = line_speed(track, car)
+
+        return features, along.t_star, along.t_star0
 
     return features, profile.t_star, profile.t_star0
 

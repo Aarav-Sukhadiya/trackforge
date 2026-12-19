@@ -205,6 +205,17 @@ def line_geometry(track: Track, line: np.ndarray) -> dict:
     return resample(points[::RESAMPLE_STEP], 1.0)
 
 
+def ensure_line(track: Track, car: CarParams) -> np.ndarray:
+    """The track's safe line; tracks rebuilt for training come without one."""
+    if track.line is None:
+        track.line = safe_line(track, car)
+
+        if track.line is None:
+            raise ValueError(f"no drivable line on track split {track.split} seed {track.seed}")
+
+    return track.line
+
+
 def safe_line(track: Track, car: CarParams) -> np.ndarray | None:
     left, right = track.halves()
 

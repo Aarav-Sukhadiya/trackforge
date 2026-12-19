@@ -253,6 +253,7 @@ def score_sample(
     split: Annotated[int, typer.Option(help="Seed space to draw from.")] = 0,
     count: Annotated[int, typer.Option(help="Tracks to sample.")] = 5,
     stream: Annotated[int, typer.Option(help="Stream id; (split, tier, stream, index) fixes each track.")] = 0,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
     out_dir: Annotated[Path | None, typer.Option(help="Save the tracks as .npz here.")] = None,
 ):
     """Sample tracks in a tier band by rejection sampling over a fixed prior."""
@@ -262,7 +263,7 @@ def score_sample(
     scorer = load_scorer()
 
     for index in range(count):
-        result = sample(scorer, tier, split, (stream,), index)
+        result = sample(scorer, tier, split, (stream,), index, track_version=track_version)
 
         line = {"index": index, "seed": result.track.seed, "difficulty": round(result.score.difficulty, 2), "tries": result.tries, "length_m": round(result.track.length, 1)}
 

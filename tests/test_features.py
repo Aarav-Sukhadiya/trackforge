@@ -3,12 +3,16 @@ import hashlib
 import pytest
 import numpy as np
 
+from trackforge.env.streams import UNIFORM, TrackStreams, item_track
 from trackforge.gen.features import TIERS, decorate, decorated, reach_of
 from trackforge.gen.generate import generate, try_generate
 from trackforge.gen.params import params_at, random_params
-from trackforge.gen.safeline import HALF_CAR_M, MARGIN_M, safe_line
+from trackforge.gen.safeline import HALF_CAR_M, MARGIN_M, ensure_line, safe_line
 from trackforge.gen.track import Track
 from trackforge.physics.car import nominal_car
+from trackforge.score.profile import line_speed, speed_profile
+from trackforge.score.sample import sample
+from trackforge.score.scorer import load_scorer
 
 from helpers import featured, oval
 
@@ -191,7 +195,7 @@ def test_decorated_tracks_meet_every_rule(tier):
         if got is None:
             continue
 
-        track, plan = got
+        track, plan, _ = got
 
         made += 1
 
@@ -304,7 +308,7 @@ def test_short_tracks_fit_or_are_rejected():
         got = decorated(base, 4, CAR)
 
         if got is not None:
-            track, plan = got
+            track, plan, _ = got
 
             assert len(island_spans(track)) >= 1 and len(plan.boulders) >= 3 and len(plan.pinches) >= 1
 
@@ -331,3 +335,88 @@ GOLDEN_FEATURES = "81b4aa61bac0a7d2"
 
 def test_featured_tracks_match_the_reference_machine():
     assert features_digest() == GOLDEN_FEATURES
+
+
+def test_line_lap_time_matches_the_centreline_without_features():
+    for base in base_tracks(6):
+        flat = featured(base)
+
+        speed = line_speed(flat, CAR)
+
+        plain = speed_profile(base.kappa, base.length, CAR)
+
+        assert speed.v.shape == (base.n,)
+
+        assert speed.t_star == pytest.approx(plain.t_star, rel=0.02) and speed.t_star0 == pytest.approx(plain.t_star0, rel=0.02)
+
+
+def test_dodging_costs_time():
+    clear = featured(oval())
+
+    rocks = featured(oval(), boulders=[(100, 0.5, 0, 1.5, 0.0), (130, -0.5, 0, 1.5, 0.0)])
+
+    rocks.line = safe_line(rocks, CAR)
+
+    assert line_speed(rocks, CAR).t_star0 > line_speed(clear, CAR).t_star0
+
+
+def test_score_keeps_the_difficulty_and_times_the_safe_line():
+    scorer = load_scorer(2)
+
+    for base in base_tracks(5):
+        track = decorate(base, 4, CAR)
+
+        plain, got = scorer.score(base), scorer.score(track)
+
+        assert got.difficulty == plain.difficulty and got.features == plain.features
+
+        assert got.t_star0 == line_speed(track, CAR).t_star0
+
+
+def test_sampled_featured_tracks_have_their_tier():
+    scorer = load_scorer(2)
+
+    for tier in (0, 3):
+        got = sample(scorer, tier, 2, (5,), 1, track_version=2)
+
+        assert got.track.track_version == 2 and got.score.tier == tier
+
+        assert bool(island_spans(got.track)) == (tier == 3)
+
+
+def test_stream_items_rebuild_the_same_track(tmp_path):
+    streams = TrackStreams(2, workers=0, root=tmp_path, track_version=2)
+
+    scorer = load_scorer(2)
+
+    for c in range(12):
+        item = streams.item(UNIFORM, 0, c)
+
+        one, two = item_track(item, 2, track_version=2), item_track(item, 2, track_version=2)
+
+        for name in ("center", "left", "right", "half_left", "half_right", "island", "boulders"):
+            assert np.array_equal(getattr(one, name), getattr(two, name)), name
+
+        full = decorate(generate(one.seed, one.params, 0, car=CAR), int(item["tier"]), CAR)
+
+        assert np.array_equal(full.boulders, one.boulders) and np.array_equal(full.left, one.left)
+
+        assert np.array_equal(ensure_line(one, CAR), full.line)
+
+        assert scorer.score(full).t_star0 == item["t_star0"]
+
+
+def test_track_versions_use_separate_caches(tmp_path):
+    TrackStreams(2, workers=0, root=tmp_path).item(UNIFORM, 0, 0)
+
+    TrackStreams(2, workers=0, root=tmp_path, track_version=2).item(UNIFORM, 0, 0)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["v2", "v2-t2"]
+
+
+def test_all_tiers_come_from_the_uniform_stream(tmp_path):
+    streams = TrackStreams(2, workers=0, root=tmp_path, track_version=2)
+
+    tiers = [int(streams.item(UNIFORM, 1, c)["tier"]) for c in range(300)]
+
+    assert all(0.1 <= tiers.count(t) / 300 <= 0.3 for t in range(5))
