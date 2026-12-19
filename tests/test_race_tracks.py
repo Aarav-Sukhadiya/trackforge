@@ -6,6 +6,7 @@ import pytest
 from trackforge.env import kernel as K
 from trackforge.env.controller import run_controller
 from trackforge.env.kernel import TrackBank
+from trackforge.race.session import N_GATES, gate_positions
 from trackforge.race.tracks import BOSS, DEMO_SPLIT, REPO, build_track, crossing_mask, demo_failures, demo_track_names, load_demo_track
 from trackforge.race.unseen import unseen_report_from_features
 from trackforge.render.session import demo_env
@@ -71,7 +72,7 @@ def test_demo_tracks_reject_self_intersection_without_a_declared_crossing():
     assert demo_failures(t, crossing=True) == []
 
 
-NAMES = ["chicane-alley", "crossover", "gauntlet", "speedway", "twister"]
+NAMES = ["boulder-run", "chicane-alley", "crossover", "gauntlet", "speedway", "twister"]
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -115,3 +116,57 @@ def test_demo_tracks_are_not_reachable_from_training_or_eval_code():
     users = {p.relative_to(root).as_posix() for p in root.rglob("*.py") if "trackforge.race" in p.read_text()}
 
     assert {u for u in users if not u.startswith("race/")} <= {"cli.py", "render/app.py"}
+
+
+def test_boulder_run_has_features_away_from_the_line():
+    t = load_demo_track("boulder-run")
+
+    assert t.track_version == 2 and 1400 <= t.length <= 1800
+
+    assert 8 <= len(t.boulders) <= 10 and set(t.boulders[:, 2]) == {0.0, 1.0}
+
+    inside = t.island[:, 1] > t.island[:, 0]
+
+    assert np.sum(inside & ~np.roll(inside, 1)) == 2
+
+    width = sum(t.halves())
+
+    narrow = width < 0.8 * t.width
+
+    assert np.sum(narrow & ~np.roll(narrow, 1)) == 3
+
+    near_line = np.r_[0:61, t.n - 60 : t.n]
+
+    assert not inside[near_line].any() and np.allclose(width[near_line], t.width)
+
+    for rock in t.boulders:
+        assert 60 <= int(np.hypot(*(t.center - rock[:2]).T).argmin()) <= t.n - 60
+
+
+def test_plain_demo_tracks_stay_plain():
+    for name in NAMES[1:]:
+        t = load_demo_track(name)
+
+        assert t.track_version == 1 and t.boulders is None and t.island is None
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_gates_are_clear_of_features(name):
+    t = load_demo_track(name)
+
+    gates = gate_positions(t)
+
+    assert len(gates) == len(set(gates)) >= N_GATES and np.all(np.diff(gates) > 0)
+
+    if t.track_version == 1:
+        return
+
+    for g in gates:
+        k = int(np.searchsorted(t.s, g))
+
+        ahead = np.arange(k, k + 9) % t.n
+
+        assert not (t.island[ahead, 1] > t.island[ahead, 0]).any(), g
+
+        for rock in t.boulders:
+            assert np.hypot(*(t.center[ahead] - rock[:2]).T).min() > rock[3] or abs(int(np.hypot(*(t.center - rock[:2]).T).argmin()) - k - 4) > 4 + rock[3], g

@@ -685,7 +685,7 @@ def race_tracks(
 
 @race_app.command("run")
 def race_run(
-    track: Annotated[str, typer.Option(help="Demo track: chicane-alley, crossover, gauntlet, speedway or twister.")],
+    track: Annotated[str, typer.Option(help="Demo track: boulder-run, chicane-alley, crossover, gauntlet, speedway or twister.")],
     laps: Annotated[int, typer.Option(help="Laps to race.")] = 3,
     player: Annotated[bool, typer.Option(help="Add your own car (arrows/WASD or a gamepad), starting at the back.")] = False,
     cars: Annotated[str | None, typer.Option(help="Comma-separated subset of the field, by name or run id.")] = None,

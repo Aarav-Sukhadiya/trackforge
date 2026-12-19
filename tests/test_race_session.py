@@ -1,8 +1,11 @@
 import numpy as np
 import pytest
+import torch
 
+from trackforge.config import EnvConfig, RunConfig
 from trackforge.env.controller import ProfileController
-from trackforge.race.session import CarStatus, ControllerEntrantDriver, Entrant, RaceSession
+from trackforge.evals.runner import build_policy
+from trackforge.race.session import CarStatus, ControllerEntrantDriver, Entrant, PolicyEntrantDriver, RaceSession
 from trackforge.race.tracks import load_demo_track
 
 
@@ -154,3 +157,55 @@ def test_crashes_after_finishing_are_not_counted(speedway):
     assert sess.phase == "racing"
 
     assert sess.status[0].respawns == 0 and sess.results()[0]["status"] == "finished"
+
+
+def new_policy(track_version):
+    torch.manual_seed(0)
+
+    return PolicyEntrantDriver(build_policy(RunConfig(env=EnvConfig(track_version=track_version))))
+
+
+def test_respawn_lands_on_the_safe_line():
+    track = load_demo_track("boulder-run")
+
+    sess = RaceSession(track, field(ConstantDriver((0.0, -1.0))), laps=1, countdown_s=0.0)
+
+    env = sess.env
+
+    for gate in sess.gates:
+        env.place(np.array([0]), np.array([gate]), np.zeros(1))
+
+        k = int(np.searchsorted(track.s, gate))
+
+        want = track.center[k] + track.normal[k] * track.line[k]
+
+        assert np.allclose(env.state["phys"][0, :2], want)
+
+        env.events = []
+
+        env.respawn_s[0] = gate
+
+        for _ in range(30):
+            env.step(np.array([[0.0, 0.0]]))
+
+        assert env.events == [], gate
+
+
+def test_mixed_grid_races_old_and_new_models():
+    for name, version in (("boulder-run", 2), ("speedway", 2)):
+        sess = RaceSession(load_demo_track(name), field(new_policy(1), new_policy(2), ControllerEntrantDriver()), laps=1, countdown_s=0.0)
+
+        assert sess.env.cfg.track_version == version
+
+        for _ in range(60):
+            sess.step()
+
+    assert RaceSession(load_demo_track("speedway"), field(new_policy(1)), laps=1).env.cfg.track_version == 1
+
+
+def test_controller_wins_boulder_run_without_a_respawn():
+    sess = RaceSession(load_demo_track("boulder-run"), field(ControllerEntrantDriver()), laps=2)
+
+    run_until_done(sess)
+
+    assert sess.results()[0]["status"] == "finished" and sess.results()[0]["respawns"] == 0

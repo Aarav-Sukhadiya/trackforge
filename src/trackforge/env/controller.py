@@ -29,6 +29,10 @@ LINE_LOOKAHEAD_BASE_M = 3.0
 
 LINE_LOOKAHEAD_PER_MS = 0.25
 
+JOIN_LOOKAHEAD = 3.0  # extra metres ahead per metre off the line beyond JOIN_FROM_M
+
+JOIN_FROM_M = 1.0
+
 YAW_GAIN = 0.3
 
 
@@ -122,9 +126,15 @@ class ProfileController:
 
         base, per_ms = (LINE_LOOKAHEAD_BASE_M, LINE_LOOKAHEAD_PER_MS) if featured else (LOOKAHEAD_BASE_M, LOOKAHEAD_PER_MS)
 
+        aim_line = ensure_line(track, self.car) if featured else None
+
+        if featured:
+            # Join the line gently from a grid slot or after a slide; a close aim point would spin the car.
+            base += JOIN_LOOKAHEAD * max(abs(float(self.env.state["ef"][i, K.LAT]) - aim_line[idx]) - JOIN_FROM_M, 0.0)
+
         j = (idx + int(base + per_ms * max(vx, 0.0) + vx * delay)) % n
 
-        aim = track.center[j] + track.normal[j] * ensure_line(track, self.car)[j] if featured else track.center[j]
+        aim = track.center[j] + track.normal[j] * aim_line[j] if featured else track.center[j]
 
         dx = aim[0] - x
 
