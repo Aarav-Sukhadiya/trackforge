@@ -43,7 +43,8 @@ OBS_NAMES = [name for name, _, _ in OBS_GROUPS]
 
 OBS_BOUNDS = np.array([[lo, hi] for _, lo, hi in OBS_GROUPS])
 
-ZERO_VARIANCE_EXEMPT = ["grass_timer", "surface_front", "surface_rear"]
+# An untrained car may never leave 1st, so a constant gear is no fault.
+ZERO_VARIANCE_EXEMPT = ["grass_timer", "surface_front", "surface_rear", "gear"]
 
 DR_TAG = 16_180
 
