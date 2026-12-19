@@ -13,6 +13,7 @@ from trackforge.evals.watch import scheduled_kind, update_best
 from trackforge.gen.generate import generate
 from trackforge.score.calibrate import fit_weights, hardness_matrix, reweighted, smoothed_logit
 from trackforge.score.features import FEATURES
+from trackforge.score.sample import sample
 from trackforge.score.scorer import load_scorer
 
 
@@ -286,3 +287,120 @@ def test_a_version_with_candidate_features_scores_its_own_pool_tracks_exactly(ex
     track = generate(int(v1.pool["seed"][7]), v1.pool_params(7), split=2)
 
     assert "min_radius" not in v1.score(track).features
+
+
+def sized_policy(track_version):
+    torch.manual_seed(0)
+
+    return build_policy(RunConfig(env=EnvConfig(track_version=track_version)))
+
+
+def featured_tracks():
+    return [sample(load_scorer(2), tier, 4, (9,), tier, track_version=2).track for tier in (1, 2, 4)]
+
+
+def test_old_policy_runs_on_featured_tracks():
+    tracks = featured_tracks()
+
+    cfg = EnvConfig(score_version=2, track_version=2)
+
+    rows = run_jobs(sized_policy(1), cfg, tracks.__getitem__, [(i, 0) for i in range(3)], n_envs=2)
+
+    assert all(r["outcome"] and "fail_at" in r for r in rows)
+
+
+def test_new_policy_runs_on_old_tracks(tiny_set):
+    eval_set = sets.load_set("val-v1", tiny_set)
+
+    rows = run_jobs(sized_policy(2), EnvConfig(track_version=2), eval_set.track, [(i, 0) for i in range(3)], n_envs=2)
+
+    assert len(rows) == 3 and all(r["outcome"] != "boulder" for r in rows)
+
+
+def test_new_policy_on_an_old_env_is_refused_with_both_sizes(tiny_set):
+    with pytest.raises(ValueError, match="312.*57"):
+        run_jobs(sized_policy(2), EnvConfig(), sets.load_set("val-v1", tiny_set).track, [(0, 0)])
+
+
+def test_failures_by_cause_add_up():
+    causes = ["boulder", "boulder", "island", "pinch", "corner", None]
+
+    rows = [
+        {"tier": 4, "outcome": {"boulder": "boulder", None: "lap"}.get(c, "crash"), "fail_at": c, "lap_time": 60.0, "t_star0": 50.0, "s_max": 900.0, "lap_length": 900.0, "off_track_m": 0.0}
+        for c in causes
+    ]
+
+    t4 = summarize(rows)["by_tier"]["4"]
+
+    assert t4["failures"] == {"boulder": 2, "island": 1, "pinch": 1, "corner": 1}
+
+    assert t4["outcomes"]["boulder"] == 2 and sum(t4["outcomes"].values()) == 6
+
+    assert sum(t4["failures"].values()) + t4["outcomes"]["lap"] == t4["n"]
+
+    assert "failures" not in summarize([{k: v for k, v in r.items() if k != "fail_at"} for r in rows])["by_tier"]["4"]
+
+
+def test_old_sets_still_load():
+    val = sets.load_set("val-v2")
+
+    assert len(val) == 250 and val.track_version == 1 and val.score_version == 2 and val.track(0).track_version == 1
+
+
+def test_set_v3_tracks_are_featured(tmp_path):
+    sets.build_set("val", 3, per_tier=2, directory=tmp_path)
+
+    val = sets.load_set("val-v3", tmp_path)
+
+    assert len(val) == 10 and (val.score_version, val.track_version) == (2, 2)
+
+    old = {int(s) for s in sets.load_set("val-v2").seed}
+
+    for i in range(10):
+        track = val.track(i)
+
+        result = load_scorer(2).score(track)
+
+        assert track.track_version == 2 and track.split == 4 and track.seed not in old
+
+        assert result.tier == val.tier[i] and result.t_star0 == val.t_star0[i]
+
+        assert (len(track.boulders) > 0) == (val.tier[i] >= 2) and track.island.any() == (val.tier[i] >= 3)
+
+
+def test_default_sets_follow_the_kind_of_track_a_run_trained_on():
+    plain, features = RunConfig(), RunConfig(env=EnvConfig(track_version=2, score_version=2))
+
+    assert [sets.default_set(kind, cfg.env.track_version) for cfg in (plain, features) for kind in ("val", "heldout")] == ["val-v2", "heldout-v2", "val-v3", "heldout-v3"]
+
+
+def test_heldout_and_reeval_pick_the_featured_sets_for_a_features_run(tmp_path, monkeypatch):
+    from trackforge.evals import heldout, watch
+
+    run = tmp_path / "features-s1"
+
+    run.mkdir()
+
+    (run / "config.yaml").write_text("name: features\nenv: {track_version: 2, score_version: 2}\n")
+
+    (run / "best.json").write_text(json.dumps({"step": 1, "checkpoint": "x"}))
+
+    asked = []
+
+    def stop(name, *args, **kwargs):
+        asked.append(name)
+
+        raise KeyError(name)
+
+    for module in (heldout, watch):
+        monkeypatch.setattr(module, "load_set", stop)
+
+    monkeypatch.setattr(heldout, "run_ended", lambda _: True)
+
+    monkeypatch.setattr(heldout, "candidates", lambda *_: {1: run})
+
+    for call in (lambda: heldout.evaluate_heldout(run, results_dir=tmp_path), lambda: watch.reeval(run)):
+        with pytest.raises(KeyError):
+            call()
+
+    assert asked == ["heldout-v3", "val-v3"]

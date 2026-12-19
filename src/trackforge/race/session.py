@@ -11,14 +11,21 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from trackforge.config import EnvConfig
 from trackforge.env import kernel as K
 from trackforge.env.controller import ProfileController
+from trackforge.env.track_env import policy_obs
 from trackforge.gen.track import Track
 from trackforge.race.env import race_env
 from trackforge.race.tracks import self_crossings
 from trackforge.render.session import HeadSession
 
 N_GATES = 8
+
+# Free road wanted after and before a gate, in metres.
+GATE_CLEAR_M = 8
+
+GATE_BEHIND_M = 4
 
 CROSSING_GATE_M = 15.0
 
@@ -47,8 +54,13 @@ class PolicyEntrantDriver:
     def __init__(self, policy):
         self.policy = policy
 
+        self.track_version = 2 if policy.observation_space.shape[0] == K.N_SENSED else 1
+
+    def bind(self, env, index: int) -> None:
+        self.env, self.index = env, index
+
     def act(self, obs_row: np.ndarray) -> np.ndarray:
-        action, _ = self.policy.predict(obs_row[None].astype(np.float32), deterministic=True)
+        action, _ = self.policy.predict(policy_obs(self.policy, self.env, [self.index]), deterministic=True)
 
         return np.asarray(action, float).reshape(2)
 
@@ -123,7 +135,26 @@ def gate_positions(track: Track) -> np.ndarray:
     if track.edge_open is not None:
         gates += [(track.s[i] + CROSSING_GATE_M) % track.length for i in self_crossings(track.center)]
 
-    return np.array(sorted(gates))
+    return np.array(sorted({clear_gate(track, g) for g in gates}))
+
+
+def clear_gate(track: Track, gate: float) -> float:
+    """The gate, or the next spot where a car can respawn with no boulder or island close by."""
+    if track.track_version == 1:
+        return gate
+
+    blocked = track.island[:, 1] > track.island[:, 0]
+
+    for x, y, _, size, _ in track.boulders:
+        blocked |= np.hypot(track.center[:, 0] - x, track.center[:, 1] - y) < size + track.width / 2
+
+    k = int(np.searchsorted(track.s, gate))
+
+    for j in range(k, track.n - GATE_CLEAR_M):
+        if not blocked[max(j - GATE_BEHIND_M, 0) : j + GATE_CLEAR_M + 1].any():
+            return gate if j == k else float(track.s[j])
+
+    raise ValueError(f"no clear spot for the gate at {gate:.0f} m")
 
 
 class RaceSession(HeadSession):
@@ -131,7 +162,9 @@ class RaceSession(HeadSession):
         if not entrants:
             raise ValueError("a race needs at least one entrant")
 
-        env = race_env(track, len(entrants))
+        version = max(getattr(e.driver, "track_version", 1) for e in entrants)
+
+        env = race_env(track, len(entrants), EnvConfig(track_version=version))
 
         n = len(entrants)
 

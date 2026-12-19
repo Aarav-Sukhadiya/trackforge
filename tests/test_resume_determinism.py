@@ -132,7 +132,7 @@ ADVERSARY = CURRICULUM + ["env.adversary.enabled=true", "env.adversary.start_fra
 
 HYBRID = ["env.kind=track", "train.device=cuda", "train.rollout_device=cpu"]
 
-KINDS = {"dummy": ["env.kind=dummy"], "track": ["env.kind=track"], "curriculum": CURRICULUM, "adversary": ADVERSARY, "hybrid": HYBRID}
+KINDS = {"dummy": ["env.kind=dummy"], "track": ["env.kind=track"], "track-v2": ["env.kind=track", "env.track_version=2"], "curriculum": CURRICULUM, "adversary": ADVERSARY, "hybrid": HYBRID}
 
 CUDA_ONLY = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 

@@ -60,7 +60,7 @@ class RaceVecEnv(VecTrackEnv):
 
             K.rebase_laps(
                 laps, st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"],
-                b.kappa, b.edges, b.npts, b.length, b.half_w, b.grid_origin, b.grid_dims, b.grid_start, b.grid_items,
+                *b.arrays(), *self.memory(),
                 self.cfg.grass_limit_s,
             )
 
@@ -70,7 +70,7 @@ class RaceVecEnv(VecTrackEnv):
             self.place(out, self.respawn_s[out], np.zeros(len(out)))
 
     def place(self, which: np.ndarray, s_from_line: np.ndarray, lat: np.ndarray) -> None:
-        """Stop cars at arc length s from the start line (negative: behind it) with a lateral offset."""
+        """Stop cars at arc length s from the start line (negative: behind it), `lat` metres left of the safe line."""
         st = self.state
 
         which = np.asarray(which, np.int64)
@@ -78,6 +78,8 @@ class RaceVecEnv(VecTrackEnv):
         s_from_line = np.asarray(s_from_line, float)
 
         k = np.empty(len(which), np.int64)
+
+        lat = np.array(lat, float)
 
         for w, i in enumerate(which):
             track = self.tracks[i]
@@ -87,17 +89,22 @@ class RaceVecEnv(VecTrackEnv):
             else:
                 k[w] = min(int(np.searchsorted(track.s, s_from_line[w])), track.n - 1)
 
+            if track.line is not None:
+                lat[w] += track.line[k[w]]
+
         K.place_cars(
-            which, k, np.asarray(lat, float), s_from_line,
+            which, k, lat, s_from_line,
             st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"],
             st["stats_min"], st["stats_max"], st["stats_sum"], st["stats_sq"], self.lo, self.hi,
-            *self.bank.arrays(),
+            *self.bank.arrays(), *self.memory(),
             self.cfg.grass_limit_s,
         )
 
 
 def race_env(track: Track, n: int, cfg: EnvConfig | None = None) -> RaceVecEnv:
-    cfg = (cfg or EnvConfig()).model_copy(update={"n_envs": n, "track_workers": 0, "kind": "track"})
+    cfg = cfg or EnvConfig()
+
+    cfg = cfg.model_copy(update={"n_envs": n, "track_workers": 0, "kind": "track", "track_version": max(cfg.track_version, track.track_version)})
 
     cfg = cfg.model_copy(update={"domain_rand": cfg.domain_rand.model_copy(update={"enabled": False})})
 

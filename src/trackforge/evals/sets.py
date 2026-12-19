@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
+from trackforge.gen.features import decorate
 from trackforge.gen.generate import generate
 from trackforge.gen.track import Track
 from trackforge.score.features import FEATURES
@@ -19,6 +20,9 @@ SET_TAG = 50_505
 VALIDATION_SPLIT = 4
 
 HELDOUT_SPLIT = 1
+
+# Set version -> (score_version, track_version).
+SET_SPECS = {1: (1, 1), 2: (2, 1), 3: (2, 2)}
 
 PER_TIER = 50
 
@@ -42,6 +46,7 @@ class EvalSet:
     t_star0: np.ndarray
     features: np.ndarray
     param_names: list[str]
+    track_version: int = 1
 
     def __len__(self) -> int:
         return len(self.seed)
@@ -58,13 +63,23 @@ class EvalSet:
 
         params = TrackParams.from_dict(dict(zip(self.param_names, self.params[i].tolist(), strict=True)))
 
-        track = generate(int(self.seed[i]), params, self.split, car=load_scorer(self.score_version).car)
+        car = load_scorer(self.score_version).car
+
+        track = generate(int(self.seed[i]), params, self.split, car=car)
+
+        if self.track_version > 1:
+            track = decorate(track, int(self.tier[i]), car)
 
         track.difficulty = float(self.difficulty[i])
 
         track.score_version = self.score_version
 
         return track
+
+
+def default_set(kind: str, track_version: int) -> str:
+    """The newest set with the kind of track a run trained on."""
+    return set_name(kind, max(v for v, (_, tracks) in SET_SPECS.items() if tracks == track_version))
 
 
 def set_name(kind: str, version: int) -> str:
@@ -85,13 +100,20 @@ def build_set(kind: str, version: int, per_tier: int = PER_TIER, directory: Path
     if path.exists():
         raise FileExistsError(f"{path} exists; eval sets are frozen once built")
 
-    scorer = load_scorer(version)
+    if version not in SET_SPECS:
+        raise ValueError(f"unknown set version {version}; add it to SET_SPECS")
+
+    score_version, track_version = SET_SPECS[version]
+
+    stream = (SET_TAG,) if track_version == 1 else (SET_TAG, version)
+
+    scorer = load_scorer(score_version)
 
     rows = []
 
     for tier in range(N_TIERS):
         for rank in range(per_tier):
-            result = sample(scorer, tier, split, stream=(SET_TAG,), index=rank)
+            result = sample(scorer, tier, split, stream=stream, index=rank, track_version=track_version)
 
             rows.append((result.track, result.score, tier, rank))
 
@@ -115,9 +137,10 @@ def build_set(kind: str, version: int, per_tier: int = PER_TIER, directory: Path
         "name": name,
         "kind": kind,
         "split": split,
-        "score_version": version,
+        "score_version": score_version,
+        "track_version": track_version,
         "per_tier": per_tier,
-        "stream": [SET_TAG],
+        "stream": list(stream),
         "features": FEATURES,
         "param_names": list(rows[0][0].params.to_dict()),
         "git": git_info(REPO),
@@ -137,4 +160,4 @@ def load_set(name: str, directory: Path = SETS_DIR, allow_heldout: bool = False)
     with np.load(set_path(name, directory)) as data:
         arrays = {k: data[k] for k in data.files}
 
-    return EvalSet(name, meta["split"], meta["score_version"], param_names=meta["param_names"], **arrays)
+    return EvalSet(name, meta["split"], meta["score_version"], param_names=meta["param_names"], track_version=meta.get("track_version", 1), **arrays)

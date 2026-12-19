@@ -26,7 +26,9 @@ def env_spec(cfg: EnvConfig) -> EnvSpec:
 
     curriculum = cfg.curriculum if cfg.source == "curriculum" else None
 
-    return EnvSpec(track_env.OBS_NAMES, track_env.OBS_BOUNDS, track_env.ZERO_VARIANCE_EXEMPT, cfg.score_version, dr, curriculum)
+    layout = track_env.obs_layout(cfg.track_version)
+
+    return EnvSpec(layout.stat_names, layout.stat_bounds, layout.exempt, cfg.score_version, dr, curriculum)
 
 
 def make_vec_env(cfg: EnvConfig, seed: int):

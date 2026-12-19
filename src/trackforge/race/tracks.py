@@ -4,7 +4,8 @@ Each track is a YAML file of control points under configs/tracks/demo/. It goes 
 spline, start rotation and kerb steps as the generator (gen/generate.py build()), but is never
 produced by generate(): demo tracks have their own split and are invisible to training and
 evaluation. A track may cross itself (`crossing: true`); its edge segments inside the other road
-are then opened so the rangefinders do not see a wall across the junction.
+are then opened so the rangefinders do not see a wall across the junction. A `features:` section
+puts pinches, islands and boulders on the road (the dataclasses of gen/features.py).
 """
 
 from pathlib import Path
@@ -14,6 +15,7 @@ import yaml
 
 from trackforge.env.kernel import MAX_POINTS
 from trackforge.gen import validity
+from trackforge.gen.features import Boulder, FeaturePlan, Island, Pinch, apply_features
 from trackforge.gen.generate import fix_radii, kerb_zones
 from trackforge.gen.params import TrackParams
 from trackforge.gen.track import Track
@@ -91,7 +93,21 @@ def load_demo_track(name: str) -> Track:
     if failures:
         raise ValueError(f"demo track {name!r} fails: {failures}")
 
-    return track
+    if "features" not in spec:
+        return track
+
+    out = apply_features(track, feature_plan(spec["features"]), nominal_car())
+
+    if out is None:
+        raise ValueError(f"demo track {name!r}: the features do not fit or leave no safe line")
+
+    return out
+
+
+def feature_plan(spec: dict) -> FeaturePlan:
+    kinds = {"pinches": Pinch, "islands": Island, "boulders": Boulder}
+
+    return FeaturePlan(**{key: [kinds[key](**row) for row in rows] for key, rows in spec.items()})
 
 
 def arc_gap(n: int, i: np.ndarray, j: np.ndarray) -> np.ndarray:

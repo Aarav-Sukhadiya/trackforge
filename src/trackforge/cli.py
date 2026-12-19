@@ -84,8 +84,11 @@ def gen_track(
     params_json: Annotated[str | None, typer.Option("--params", help="TrackParams as JSON (overrides --t).")] = None,
     out: Annotated[Path | None, typer.Option(help="Write the track to this .npz file.")] = None,
     png: Annotated[Path | None, typer.Option(help="Also draw it to this PNG.")] = None,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
+    tier: Annotated[int, typer.Option(min=0, max=4, help="Tier whose features to add (track version 2).")] = 4,
 ):
     """Generate one track and print its summary."""
+    from trackforge.gen.features import decorate
     from trackforge.gen.generate import generate
     from trackforge.gen.plot import grid_figure
     from trackforge.gen.track import InvalidTrackError
@@ -97,10 +100,21 @@ def gen_track(
 
         raise typer.Exit(1) from None
 
+    if track_version == 2:
+        from trackforge.physics.car import nominal_car
+
+        track = decorate(track, tier, nominal_car())
+
+        if track is None:
+            typer.echo(json.dumps({"split": split, "seed": seed, "valid": False, "failures": [f"tier {tier} features do not fit"]}))
+
+            raise typer.Exit(1)
+
     summary = {
         "split": split,
         "seed": seed,
         "valid": True,
+        "track_version": track.track_version,
         "attempt": track.attempt,
         "length_m": round(track.length, 1),
         "min_radius_m": round(1 / float(abs(track.kappa).max()), 2),
@@ -239,6 +253,7 @@ def score_sample(
     split: Annotated[int, typer.Option(help="Seed space to draw from.")] = 0,
     count: Annotated[int, typer.Option(help="Tracks to sample.")] = 5,
     stream: Annotated[int, typer.Option(help="Stream id; (split, tier, stream, index) fixes each track.")] = 0,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
     out_dir: Annotated[Path | None, typer.Option(help="Save the tracks as .npz here.")] = None,
 ):
     """Sample tracks in a tier band by rejection sampling over a fixed prior."""
@@ -248,7 +263,7 @@ def score_sample(
     scorer = load_scorer()
 
     for index in range(count):
-        result = sample(scorer, tier, split, (stream,), index)
+        result = sample(scorer, tier, split, (stream,), index, track_version=track_version)
 
         line = {"index": index, "seed": result.track.seed, "difficulty": round(result.score.difficulty, 2), "tries": result.tries, "length_m": round(result.track.length, 1)}
 
@@ -312,7 +327,7 @@ app.add_typer(eval_app, name="eval")
 @eval_app.command("build-set")
 def eval_build_set(
     kind: Annotated[str, typer.Option(help="val (split 4) or heldout (split 1).")],
-    version: Annotated[int, typer.Option(help="score_version that tiers the set.")],
+    version: Annotated[int, typer.Option(help="Set version: 1 and 2 are plain tracks, 3 adds changing width, boulders and islands.")],
     per_tier: Annotated[int, typer.Option(help="Tracks per tier.")] = 50,
 ):
     """Build and freeze an eval set as data/sets/<kind>-v<version>.npz (refuses to overwrite)."""
@@ -324,15 +339,15 @@ def eval_build_set(
 @eval_app.command("run")
 def eval_run(
     ckpt: Annotated[Path, typer.Option(help="Checkpoint or snapshot folder, run folder, or runs/<id>/best.")],
-    set_name: Annotated[str, typer.Option("--set", help="Validation set name, e.g. val-v2.")] = "val-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set name (default: val-v2, or val-v3 for a run on featured tracks).")] = None,
     quick: Annotated[bool, typer.Option(help="10 tracks per tier instead of all 50.")] = False,
     per_track: Annotated[bool, typer.Option(help="Also print every track's result.")] = False,
 ):
     """Evaluate one checkpoint on a validation set (deterministic policy, nominal car, 1 lap per track)."""
-    from trackforge.evals.runner import evaluate
-    from trackforge.evals.sets import load_set
+    from trackforge.evals.runner import checkpoint_config, evaluate, resolve
+    from trackforge.evals.sets import default_set, load_set
 
-    eval_set = load_set(set_name)
+    eval_set = load_set(set_name or default_set("val", checkpoint_config(resolve(ckpt)).env.track_version))
 
     result = evaluate(ckpt, eval_set, eval_set.quick() if quick else None)
 
@@ -359,7 +374,7 @@ def eval_watch(
 @eval_app.command("reeval")
 def eval_reeval(
     run_dir: Path,
-    set_name: Annotated[str, typer.Option("--set", help="Validation set to re-evaluate on.")] = "val-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set to re-evaluate on (default: val-v2, or val-v3 for a run on featured tracks).")] = None,
     threads: Annotated[int | None, typer.Option(help="Pin to this many cores (default: all).")] = None,
 ):
     """Re-evaluate a run's full-cadence snapshots on a new validation set and repoint best (the M5 runs after calibration)."""
@@ -410,7 +425,7 @@ def eval_rank(
 @eval_app.command("heldout")
 def eval_heldout(
     run_dir: Path,
-    set_name: Annotated[str, typer.Option("--set", help="Held-out set.")] = "heldout-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Held-out set (default: heldout-v2, or heldout-v3 for a run on featured tracks).")] = None,
     reason: Annotated[str, typer.Option(help="Why held-out is used (logged), e.g. 'M6 exit'.")] = "",
     force: Annotated[bool, typer.Option(help="Evaluate again although this run already has held-out results.")] = False,
 ):
@@ -427,8 +442,9 @@ def eval_heldout(
 
 @app.command()
 def dash(
-    runs: Annotated[list[str] | None, typer.Argument(help="Run folders or patterns under runs/ (default: the uniform-100m-v2, g999-v2 and ent-v2 seed search).")] = None,
-    out: Annotated[Path, typer.Option(help="HTML file to write.")] = Path("runs/dashboard.html"),
+    runs: Annotated[list[str] | None, typer.Argument(help="Run folders or patterns under runs/ (default: the uniform-100m-v2, g999-v2 and ent-v2 seed search; with --features every track_version 2 run).")] = None,
+    features: Annotated[bool, typer.Option("--features", help="The page for runs on tracks with pinches, boulders and islands (track_version 2).")] = False,
+    out: Annotated[Path | None, typer.Option(help="HTML file to write (default runs/dashboard.html, or runs/dashboard-features.html).")] = None,
     watch: Annotated[int, typer.Option(help="Regenerate every N seconds (the page reloads itself at the same rate); 0 writes once.")] = 0,
     serve: Annotated[int, typer.Option(help="Also serve the page at http://localhost:PORT/ (implies --watch 120 unless given).")] = 0,
 ):
@@ -436,8 +452,11 @@ def dash(
     import time
 
     from trackforge.dash.collect import DEFAULT_PATTERNS, resolve
+    from trackforge.dash.features import feature_runs
     from trackforge.dash.render import serve as serve_page
     from trackforge.dash.render import write
+
+    out = out or Path("runs/dashboard-features.html" if features else "runs/dashboard.html")
 
     if serve:
         watch = watch or 120
@@ -447,9 +466,9 @@ def dash(
         typer.echo(f"serving http://localhost:{serve}/")
 
     while True:
-        dirs = resolve(Path("runs"), runs or DEFAULT_PATTERNS)
+        dirs = feature_runs(Path("runs")) if features and not runs else resolve(Path("runs"), runs or DEFAULT_PATTERNS)
 
-        data = write(dirs, out, watch)
+        data = write(dirs, out, watch, features)
 
         typer.echo(f"{time.strftime('%H:%M:%S')} wrote {out} ({len(data['runs'])} runs, {len(data['arms'])} arms)")
 
@@ -472,11 +491,12 @@ def demo(
     width: Annotated[int, typer.Option(help="Window or video width.")] = 1280,
     height: Annotated[int, typer.Option(help="Window or video height.")] = 720,
     bench: Annotated[int, typer.Option(help="Time this many frames in a hidden window (the M4 60 FPS check) instead.")] = 0,
+    track_version: Annotated[int | None, typer.Option(min=1, max=2, help="1 plain, 2 with changing width, boulders and islands (default: what the checkpoint trained on).")] = None,
 ):
     """Head mode: watch, drive or record a car on a track (raylib, 60 FPS)."""
     from trackforge.render.demo import build_session
 
-    session, labels = build_session(driver or ("policy" if ckpt else "controller"), tier, seed, npz, ckpt)
+    session, labels = build_session(driver or ("policy" if ckpt else "controller"), tier, seed, npz, ckpt, track_version)
 
     from trackforge.render.app import HELP, App
 
@@ -594,13 +614,14 @@ def env_bench(
     sb3: Annotated[bool, typer.Option(help="Also time end-to-end PPO training (collection + updates).")] = False,
     device: Annotated[str, typer.Option(help="Torch device for the end-to-end run.")] = "cpu",
     rollouts: Annotated[int, typer.Option(help="PPO rollouts to time end to end.")] = 3,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands, with the beam inputs.")] = 1,
 ) -> None:
     from trackforge.env.bench import end_to_end, raw_steps
 
-    result = {"raw": raw_steps(n_envs, steps)}
+    result = {"raw": raw_steps(n_envs, steps, track_version=track_version)}
 
     if sb3:
-        result["sb3"] = end_to_end(rollouts, device)
+        result["sb3"] = end_to_end(rollouts, device, track_version=track_version)
 
     typer.echo(json.dumps(result, indent=1))
 
@@ -608,10 +629,11 @@ def env_bench(
 @env_app.command("solvability")
 def env_solvability(
     per_tier: Annotated[int, typer.Option(help="Tier-stream tracks per tier.")] = 50,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
 ) -> None:
     from trackforge.env.bench import solvability
 
-    result = solvability(per_tier)
+    result = solvability(per_tier, track_version=track_version)
 
     typer.echo(json.dumps(result, indent=1))
 
@@ -664,7 +686,7 @@ def race_tracks(
 
 @race_app.command("run")
 def race_run(
-    track: Annotated[str, typer.Option(help="Demo track: chicane-alley, crossover, gauntlet, speedway or twister.")],
+    track: Annotated[str, typer.Option(help="Demo track: boulder-run, chicane-alley, crossover, gauntlet, speedway or twister.")],
     laps: Annotated[int, typer.Option(help="Laps to race.")] = 3,
     player: Annotated[bool, typer.Option(help="Add your own car (arrows/WASD or a gamepad), starting at the back.")] = False,
     cars: Annotated[str | None, typer.Option(help="Comma-separated subset of the field, by name or run id.")] = None,

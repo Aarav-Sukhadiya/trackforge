@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--REFRESH-->
+<title>TrackForge track-features dashboard</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; padding: 28px 32px 48px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.sub, .note { color: var(--text-secondary); }
+.note { font-size: 12.5px; margin: 0 0 10px; max-width: 70ch; }
+header { margin-bottom: 20px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.tile, .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+.tile .label { color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.tile .value { font-size: 30px; font-weight: 600; margin: 4px 0 2px; }
+.tile .detail { color: var(--text-secondary); font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 18px; color: var(--text-secondary); font-size: 13px; margin: 6px 0 18px; align-items: center; position: sticky; top: 0; z-index: 5; background: var(--page); padding: 8px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key-line { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+.key-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.section { margin: 26px 0 10px; }
+.section h2 { font-size: 16px; }
+svg { display: block; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); stroke-width: 1; }
+.baseline { stroke: var(--axis); stroke-width: 1; }
+.crosshair { stroke: var(--axis); stroke-width: 1; }
+.tip { position: fixed; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); z-index: 10; display: none; min-width: 160px; }
+.tip .head { color: var(--text-secondary); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tip .row b { font-weight: 600; min-width: 48px; font-variant-numeric: tabular-nums; }
+.tip .row span.name { color: var(--text-secondary); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; cursor: pointer; user-select: none; }
+th:first-child, td:first-child, #runs th:nth-child(-n+3), #runs td:nth-child(-n+3) { text-align: left; }
+tr.stopped td { color: var(--text-secondary); }
+.table-wrap { overflow-x: auto; }
+.empty { color: var(--text-secondary); padding: 30px 0; text-align: center; }
+.goal { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 4 4; }
+.grid5 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.heat th { cursor: default; }
+#heat th, #heat td { padding: 6px 7px; }
+.heat td { border-bottom: 2px solid var(--surface-1); border-right: 2px solid var(--surface-1); }
+.heat td:first-child { color: var(--text-secondary); }
+.heat .sum { font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<header>
+  <h1>TrackForge track-features dashboard</h1>
+  <div class="sub" id="generated"></div>
+  <p class="note" style="margin-top:8px">Models that sense the road only with their own beams and a memory of beam hits, on tracks with changing width, pinches, boulders and islands. Tracks, inputs and validation set all differ from the earlier models, so these numbers cannot be compared with the other dashboard.</p>
+</header>
+
+<div class="empty card" id="no-runs" hidden>No track-features runs yet. Every run with <code>env.track_version: 2</code> and validation on shows up here by itself.</div>
+<main id="content">
+<div class="tiles" id="tiles"></div>
+<div class="legend" id="legend"></div>
+
+<div class="section"><h2>Which seed is strongest</h2>
+<p class="note">Late T4 = mean validation T4 completion over the last quarter of a run's full evals; rank by it, not by the peak. Filled dots: finished runs; rings: still training (not yet comparable). The tick is the arm's mean over finished runs. The dashed line is the stage 1 goal.</p></div>
+<div class="card" style="margin-bottom:14px"><div id="strip"></div></div>
+
+<div class="section"><h2>Completion by tier</h2>
+<p class="note">Each tier keeps everything from the tiers below and adds something, so a gap between neighbours shows what the new feature costs. Thick lines: arm mean. Thin lines: individual seeds.</p></div>
+<div class="grid5">
+  <div class="card"><h2>T0</h2><p class="note">Gently changing width</p><div id="c-tier0"></div></div>
+  <div class="card"><h2>T1</h2><p class="note">Adds pinches</p><div id="c-tier1"></div></div>
+  <div class="card"><h2>T2</h2><p class="note">Adds boulders</p><div id="c-tier2"></div></div>
+  <div class="card"><h2>T3</h2><p class="note">Adds islands</p><div id="c-tier3"></div></div>
+  <div class="card"><h2>T4</h2><p class="note">Most boulders, also in island lanes</p><div id="c-tier4"></div></div>
+</div>
+
+<div class="section"><h2>What stops the cars</h2>
+<p class="note">Share of a tier's validation tracks that failed at each feature, averaged over each run's late evals and then over the arm's running and finished runs. "Corner" is everything that is not a boulder, an island or a pinch. Stronger colour = more failures; all tables share one scale.</p></div>
+<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(350px,1fr))" id="heat"></div>
+
+<div class="section"><h2>T4 failures over training</h2>
+<p class="note">Share of T4 tracks failing at each feature (arm means, same scale in all four).</p></div>
+<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+  <div class="card"><h2>Boulders</h2><p class="note">Any side of the car touched one.</p><div id="c-boulder"></div></div>
+  <div class="card"><h2>Islands</h2><p class="note">Episode ended beside an island.</p><div id="c-island"></div></div>
+  <div class="card"><h2>Pinches</h2><p class="note">Episode ended on narrowed road.</p><div id="c-pinch"></div></div>
+  <div class="card"><h2>Corners</h2><p class="note">Ended on ordinary road.</p><div id="c-corner"></div></div>
+</div>
+
+<div class="section"><h2>T4 driving</h2></div>
+<div class="grid3">
+  <div class="card"><h2>Lap-time ratio</h2><p class="note">Lap time ÷ the ideal time along the safe line, finished laps only. Lower = faster.</p><div id="c-ratio"></div></div>
+  <div class="card"><h2>Stalls</h2><p class="note">Share ending with 5 s without progress, such as stopping in front of a boulder.</p><div id="c-stall"></div></div>
+  <div class="card"><h2>Tracks flipping between evals</h2><p class="note">Share whose lap / no-lap result changed since the previous full eval. High = knife edge.</p><div id="c-flips"></div></div>
+</div>
+
+<div class="section"><h2>Training (TensorBoard, 1M-step means)</h2>
+<p class="note">Training episodes mix all tiers and include exploration noise, so these do not line up with the validation charts.</p></div>
+<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(380px,1fr))">
+  <div class="card"><h2>Completion in training</h2><p class="note">Share of episodes finishing the lap.</p><div id="c-train"></div></div>
+  <div class="card"><h2>Boulder hits in training</h2><p class="note">Share of episodes ending against one.</p><div id="c-hits"></div></div>
+  <div class="card"><h2>Training speed</h2><p class="note">Environment steps per second, updates included.</p><div id="c-fps"></div></div>
+  <div class="card"><h2>Action std</h2><p class="note">Policy noise (log scale). A collapse ends exploration.</p><div id="c-std"></div></div>
+  <div class="card"><h2>Approx KL per update</h2><p class="note">How far each update moves the policy.</p><div id="c-kl"></div></div>
+  <div class="card"><h2>Clip fraction</h2><p class="note">Share of samples hitting PPO's clip.</p><div id="c-clip"></div></div>
+</div>
+
+<div class="section"><h2>What differs between the arms</h2><p class="note">Only settings that are not the same in every run.</p></div>
+<div class="card table-wrap" style="margin-bottom:14px"><table id="settings" class="heat"></table></div>
+
+<div class="section"><h2>All runs</h2><p class="note">Click a column to sort. Stopped runs (greyed) are left out of every chart and arm statistic.</p></div>
+<div class="card table-wrap"><table id="runs"></table></div>
+</main>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const SLOTS = 8;
+const armIndex = new Map(DATA.arms.map((a, i) => [a.arm, i]));
+// Past the validated palette arms turn grey instead of reusing a colour; their names are in every tooltip.
+const color = arm => armIndex.get(arm) < SLOTS ? `var(--series-${armIndex.get(arm) + 1})` : "var(--axis)";
+const counted = DATA.runs.filter(r => r.counted);
+const NS = "http://www.w3.org/2000/svg";
+const tip = document.getElementById("tip");
+
+const pct = v => v == null ? "–" : `${(v * 100).toFixed(1)}%`;
+const pct0 = v => v == null ? "–" : `${Math.round(v * 100)}%`;
+const fix = d => v => v == null ? "–" : v.toFixed(d);
+const sig = v => v == null ? "–" : (v >= 0.1 ? v.toFixed(3) : v.toPrecision(2));
+const steps = v => `${Math.round(v / 1e6)}M`;
+const TIERS = ["0", "1", "2", "3", "4"];
+
+function el(tag, attrs = {}, parent) {
+  const n = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function h(tag, text, parent, cls) {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function lineKey(parent, arm) { const k = h("span", null, parent, "key-line"); k.style.background = color(arm); return k; }
+
+function showTip(evt, head, rows) {
+  tip.replaceChildren();
+  h("div", head, tip, "head");
+  for (const r of rows) {
+    const row = h("div", null, tip, "row");
+    if (r.arm) lineKey(row, r.arm);
+    h("b", r.value, row);
+    h("span", r.name, row, "name");
+  }
+  tip.style.display = "block";
+  const w = tip.offsetWidth, ht = tip.offsetHeight;
+  let x = evt.clientX + 14, y = evt.clientY + 14;
+  if (x + w > innerWidth - 8) x = evt.clientX - w - 14;
+  if (y + ht > innerHeight - 8) y = evt.clientY - ht - 14;
+  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+}
+function hideTip() { tip.style.display = "none"; }
+
+function niceTicks(lo, hi, n = 5) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n) || 10 * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+
+// Series of [step, value] for one run and metric.
+function runSeries(run, metric) {
+  if (metric.tb) return (run.tb[metric.tb] || []).map(([s, v]) => [s, v]);
+  return run.evals.filter(e => metric.get(e) != null).map(e => [Math.round(e.step / 1e6) * 1e6, metric.get(e)]);
+}
+
+// Arm mean per step over the runs that have a value there.
+function armMeans(arm, metric) {
+  const bins = new Map();
+  for (const r of counted.filter(r => r.arm === arm))
+    for (const [s, v] of runSeries(r, metric)) { if (!bins.has(s)) bins.set(s, []); bins.get(s).push(v); }
+  return [...bins.entries()].sort((a, b) => a[0] - b[0]).map(([s, vs]) => [s, vs.reduce((a, b) => a + b, 0) / vs.length, vs.length]);
+}
+
+function lineChart(id, metric) {
+  const host = document.getElementById(id);
+  host.replaceChildren();
+  const W = Math.max(180, host.clientWidth), H = Math.round(Math.min(260, Math.max(190, W * 0.46))), m = { l: 46, r: 12, t: 10, b: 28 };
+  const arms = DATA.arms.map(a => a.arm);
+  const means = arms.map(a => ({ arm: a, pts: armMeans(a, metric) })).filter(s => s.pts.length);
+  if (!means.length) { h("div", "No data yet.", host, "empty"); return; }
+  const seeds = counted.map(r => ({ arm: r.arm, pts: runSeries(r, metric) })).filter(s => s.pts.length);
+  const all = seeds.flatMap(s => s.pts);
+  const xMax = Math.max(...all.map(p => p[0]));
+  let yLo, yHi;
+  if (metric.domain) [yLo, yHi] = metric.domain;
+  else {
+    const vals = metric.meanOnly ? means.flatMap(s => s.pts.map(p => p[1])) : all.map(p => p[1]);
+    yLo = Math.min(...vals); yHi = Math.max(...vals);
+    if (metric.zero) yLo = 0;
+    const pad = (yHi - yLo) * 0.06 || Math.abs(yHi) * 0.1 || 1; if (!metric.zero) yLo -= pad; yHi += pad;
+  }
+  const log = !!metric.log;
+  if (log) { const vals = all.map(p => p[1]).filter(v => v > 0); yLo = Math.min(...vals) * 0.85; yHi = Math.max(...vals) * 1.15; }
+  const tf = v => log ? Math.log10(v) : v;
+  const X = s => m.l + (s / xMax) * (W - m.l - m.r);
+  const Y = v => m.t + (1 - (tf(v) - tf(yLo)) / (tf(yHi) - tf(yLo))) * (H - m.t - m.b);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `${metric.label} by training step` }, host);
+
+  const yt = log ? [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1].filter(v => v >= yLo && v <= yHi) : niceTicks(yLo, yHi, 5);
+  for (const v of yt) {
+    el("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), class: "gridline" }, svg);
+    el("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }, svg).textContent = metric.tick(v);
+  }
+  el("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, class: "baseline" }, svg);
+  for (const s of niceTicks(0, xMax / 1e6, W < 420 ? 4 : 6)) el("text", { x: X(s * 1e6), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = `${s}M`;
+
+  if (metric.goal != null) el("line", { x1: m.l, x2: W - m.r, y1: Y(metric.goal), y2: Y(metric.goal), class: "goal" }, svg);
+  const path = pts => pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+  if (!metric.meanOnly)
+    for (const s of seeds) el("path", { d: path(s.pts), fill: "none", style: `stroke:${color(s.arm)}`, "stroke-width": 1, "stroke-opacity": 0.2, "stroke-linejoin": "round" }, svg);
+  for (const s of means) el("path", { d: path(s.pts), fill: "none", style: `stroke:${color(s.arm)}`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+
+  const xs = [...new Set(means.flatMap(s => s.pts.map(p => p[0])))].sort((a, b) => a - b);
+  const cross = el("line", { y1: m.t, y2: H - m.b, class: "crosshair", visibility: "hidden" }, svg);
+  const dots = means.map(s => el("circle", { r: 4, style: `fill:${color(s.arm)};stroke:var(--surface-1)`, "stroke-width": 2, visibility: "hidden" }, svg));
+  const hit = el("rect", { x: m.l, y: m.t, width: W - m.l - m.r, height: H - m.t - m.b, fill: "transparent", tabindex: 0 }, svg);
+  function at(sx, evt) {
+    const x = xs.reduce((a, b) => Math.abs(b - sx) < Math.abs(a - sx) ? b : a);
+    cross.setAttribute("x1", X(x)); cross.setAttribute("x2", X(x)); cross.setAttribute("visibility", "visible");
+    const rows = [];
+    means.forEach((s, i) => {
+      const p = s.pts.find(q => q[0] === x);
+      if (!p) { dots[i].setAttribute("visibility", "hidden"); return; }
+      dots[i].setAttribute("cx", X(p[0])); dots[i].setAttribute("cy", Y(p[1])); dots[i].setAttribute("visibility", "visible");
+      rows.push({ arm: s.arm, value: metric.fmt(p[1]), name: `${s.arm} · ${p[2]} run${p[2] > 1 ? "s" : ""}` });
+    });
+    showTip(evt, `${metric.label} at ${steps(x)} steps`, rows);
+  }
+  hit.addEventListener("pointermove", evt => {
+    const r = svg.getBoundingClientRect();
+    const sx = ((evt.clientX - r.left) / r.width * W - m.l) / (W - m.l - m.r) * xMax;
+    at(sx, evt);
+  });
+  hit.addEventListener("pointerleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); });
+  hit.addEventListener("focus", () => { const r = svg.getBoundingClientRect(); at(xs[xs.length - 1], { clientX: r.right - 40, clientY: r.top + 20 }); });
+  hit.addEventListener("blur", () => { hideTip(); cross.setAttribute("visibility", "hidden"); });
+}
+
+function stripChart() {
+  const host = document.getElementById("strip");
+  host.replaceChildren();
+  const arms = DATA.arms.filter(a => counted.some(r => r.arm === a.arm && r.late_t4 != null));
+  if (!arms.length) { h("div", "No evaluated runs yet.", host, "empty"); return; }
+  const W = Math.max(480, host.clientWidth), band = 52, m = { l: Math.min(260, 30 + 7 * Math.max(...arms.map(a => a.arm.length))), r: 24, t: 36, b: 28 }, H = m.t + band * arms.length + m.b;
+  const X = v => m.l + v * (W - m.l - m.r);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": "Late T4 completion per seed, by arm" }, host);
+  for (const v of niceTicks(0, 1, W < 800 ? 5 : 10)) {
+    el("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b, class: "gridline" }, svg);
+    el("text", { x: X(v), y: H - m.b + 16, "text-anchor": "middle" }, svg).textContent = pct0(v);
+  }
+  const goal = DATA.target_t4;
+  el("line", { x1: X(goal), x2: X(goal), y1: m.t - 20, y2: H - m.b, class: "goal" }, svg);
+  el("text", { x: X(goal) + 5, y: m.t - 12 }, svg).textContent = `goal ${pct0(goal)}`;
+  arms.forEach((a, i) => {
+    const cy = m.t + band * i + band / 2;
+    const lbl = el("text", { x: m.l - 14, y: cy + 4, "text-anchor": "end", style: "fill:var(--text-primary);font-size:12.5px" }, svg);
+    lbl.textContent = a.arm;
+    if (a.late_t4_mean != null) {
+      el("line", { x1: X(a.late_t4_mean), x2: X(a.late_t4_mean), y1: cy - 15, y2: cy + 15, style: "stroke:var(--text-primary)", "stroke-width": 2, "stroke-linecap": "round" }, svg);
+      el("text", { x: X(a.late_t4_mean), y: cy - 19, "text-anchor": "middle", style: "fill:var(--text-primary);font-weight:600" }, svg).textContent = `mean ${pct(a.late_t4_mean)}`;
+    }
+    const runs = counted.filter(r => r.arm === a.arm && r.late_t4 != null).sort((p, q) => p.late_t4 - q.late_t4);
+    runs.forEach((r, k) => {
+      const jitter = ((k % 3) - 1) * 7;
+      const g = el("g", { tabindex: 0 }, svg);
+      el("circle", { cx: X(r.late_t4), cy: cy + jitter, r: 12, fill: "transparent" }, g);
+      const done = r.status === "done";
+      el("circle", { cx: X(r.late_t4), cy: cy + jitter, r: 5, style: done ? `fill:${color(r.arm)};stroke:var(--surface-1)` : `fill:var(--surface-1);stroke:${color(r.arm)}`, "stroke-width": 2 }, g);
+      const show = evt => showTip(evt, r.run, [
+        { arm: r.arm, value: pct(r.late_t4), name: `late T4 (last ${r.late_n} evals)` },
+        { value: pct(r.peak_t4), name: "peak T4 (best.json)" },
+        { value: `${steps(r.step)}`, name: r.status === "done" ? "finished" : "steps so far" },
+      ]);
+      g.addEventListener("pointermove", show);
+      g.addEventListener("pointerleave", hideTip);
+      g.addEventListener("focus", () => { const b = g.getBoundingClientRect(); show({ clientX: b.right, clientY: b.top }); });
+      g.addEventListener("blur", hideTip);
+    });
+  });
+}
+
+function tiles() {
+  const host = document.getElementById("tiles");
+  for (const a of DATA.arms) {
+    const t = h("div", null, host, "tile");
+    const label = h("div", null, t, "label");
+    const dot = h("span", null, label, "key-dot"); dot.style.background = color(a.arm);
+    h("span", a.arm, label);
+    const done = a.late_t4_mean != null;
+    h("div", pct(done ? a.late_t4_mean : a.latest_t4_mean), t, "value");
+    const parts = [done ? "Late T4, mean of finished runs" : a.latest_t4_mean != null ? "Latest T4 so far, not a final result" : "No full evaluation yet"];
+    if (a.late_t4_sd != null) parts.push(`± ${(a.late_t4_sd * 100).toFixed(1)} SD across seeds`);
+    if (a.n_done) parts.push(`${a.n_done} finished`);
+    if (a.n_running) parts.push(`${a.n_running} training`);
+    if (a.n_stopped) parts.push(`${a.n_stopped} stopped`);
+    h("div", parts.join(" · "), t, "detail");
+  }
+  const lg = document.getElementById("legend");
+  for (const a of DATA.arms) { const s = h("span", null, lg); lineKey(s, a.arm); h("span", a.arm, s); }
+}
+
+function heat() {
+  const host = document.getElementById("heat");
+  const arms = DATA.arms.filter(a => a.late_causes);
+  if (!arms.length) { h("div", "No full evaluation yet.", host, "empty card"); return; }
+  const top = Math.max(0.01, ...arms.flatMap(a => Object.values(a.late_causes).flatMap(row => Object.values(row))));
+  for (const a of arms) {
+    const card = h("div", null, host, "card table-wrap");
+    const title = h("h2", null, card); lineKey(title, a.arm).style.cssText += ";margin-right:8px;vertical-align:middle"; title.append(a.arm);
+    const t = h("table", null, card, "heat");
+    const head = h("tr", null, h("thead", null, t));
+    for (const c of ["Tier", ...DATA.causes, "all"]) h("th", c[0].toUpperCase() + c.slice(1), head);
+    const body = h("tbody", null, t);
+    for (const tier of TIERS.filter(x => a.late_causes[x])) {
+      const tr = h("tr", null, body), row = a.late_causes[tier];
+      h("td", `T${tier}`, tr);
+      for (const c of DATA.causes) h("td", pct0(row[c]), tr).style.background = `color-mix(in srgb, var(--series-1) ${(row[c] / top * 55).toFixed(0)}%, var(--surface-1))`;
+      h("td", pct0(DATA.causes.reduce((s, c) => s + row[c], 0)), tr, "sum");
+    }
+  }
+}
+
+function settings() {
+  const t = document.getElementById("settings");
+  if (!DATA.settings.length) { t.replaceWith(h("div", "Every run uses the same settings.", null, "empty")); return; }
+  const head = h("tr", null, h("thead", null, t));
+  for (const c of ["Arm", ...DATA.settings]) h("th", c, head);
+  const body = h("tbody", null, t);
+  for (const a of DATA.arms) { const tr = h("tr", null, body); h("td", a.arm, tr); for (const k of DATA.settings) h("td", a.settings[k], tr); }
+}
+
+function table() {
+  const t = document.getElementById("runs");
+  const cols = [
+    ["Run", r => r.run], ["Arm", r => r.arm], ["Status", r => r.status],
+    ["Steps", r => r.step, steps], ["Late T4", r => r.late_t4, pct], ["Peak T4", r => r.peak_t4, pct],
+    ["Peak − late", r => r.peak_t4 != null && r.late_t4 != null ? r.peak_t4 - r.late_t4 : null, v => v == null ? "–" : `${(v * 100).toFixed(1)} pts`],
+    ["Latest T4", r => r.latest_t4, pct],
+    ...DATA.causes.map(c => [`T4 ${c}`, r => r.late_causes && r.late_causes["4"] ? r.late_causes["4"][c] : null, pct0]),
+    ["Action std", r => (r.tb.std || []).length ? r.tb.std[r.tb.std.length - 1][1] : null, sig],
+  ];
+  let sortCol = 4, dir = -1;
+  function render() {
+    t.replaceChildren();
+    const head = h("tr", null, h("thead", null, t));
+    cols.forEach(([name], i) => { const th = h("th", name + (i === sortCol ? (dir < 0 ? " ↓" : " ↑") : ""), head); th.onclick = () => { dir = i === sortCol ? -dir : -1; sortCol = i; render(); }; });
+    const body = h("tbody", null, t);
+    const get = cols[sortCol][1];
+    const rows = [...DATA.runs].sort((a, b) => {
+      const x = get(a), y = get(b);
+      if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === "string" ? x.localeCompare(y, undefined, { numeric: true }) : x - y) * dir;
+    });
+    for (const r of rows) {
+      const tr = h("tr", null, body); if (!r.counted) tr.className = "stopped";
+      for (const [, get, fmt] of cols) h("td", fmt ? fmt(get(r)) : get(r), tr);
+    }
+  }
+  render();
+}
+
+document.getElementById("generated").textContent =
+  `Generated ${new Date(DATA.generated * 1000).toLocaleString()} · ${DATA.runs.length} run${DATA.runs.length === 1 ? "" : "s"} in ${DATA.arms.length} arm${DATA.arms.length === 1 ? "" : "s"}` +
+  (DATA.sets.length ? ` · validated on ${DATA.sets.join(", ")}` : "") + (DATA.refresh ? ` · regenerated every ${DATA.refresh} s` : "");
+
+const share = { fmt: pct, tick: pct0 };
+function charts() {
+  stripChart();
+  for (const t of TIERS) lineChart(`c-tier${t}`, { ...share, get: e => e.tiers[t], label: `T${t} completion`, domain: [0, 1], goal: t === "4" ? DATA.target_t4 : null });
+  const cause = c => e => e.causes["4"] ? e.causes["4"][c] : null;
+  const worst = Math.max(0.05, ...DATA.causes.flatMap(c => DATA.arms.flatMap(a => armMeans(a.arm, { get: cause(c) }).map(p => p[1]))));
+  for (const c of DATA.causes) lineChart(`c-${c}`, { ...share, get: cause(c), label: `T4 failures: ${c}`, domain: [0, Math.min(1, worst * 1.06)], meanOnly: true });
+  lineChart("c-ratio", { get: e => e.ratio, label: "T4 lap-time ratio", fmt: fix(3), tick: fix(2), meanOnly: true });
+  lineChart("c-stall", { ...share, get: e => e.stall, label: "T4 stalls", zero: true, meanOnly: true });
+  lineChart("c-flips", { ...share, get: e => e.flips, label: "T4 flips", zero: true, meanOnly: true });
+  lineChart("c-train", { ...share, tb: "completion", label: "Training completion", domain: [0, 1] });
+  lineChart("c-hits", { ...share, tb: "boulder", label: "Training boulder hits", zero: true, meanOnly: true });
+  lineChart("c-fps", { tb: "fps", label: "Steps per second", fmt: v => Math.round(v).toLocaleString(), tick: v => `${+(v / 1000).toFixed(1)}k`, zero: true, meanOnly: true });
+  lineChart("c-std", { tb: "std", label: "Action std", fmt: sig, tick: String, log: true });
+  lineChart("c-kl", { tb: "kl", label: "Approx KL", fmt: sig, tick: fix(3), zero: true, meanOnly: true });
+  lineChart("c-clip", { tb: "clip", label: "Clip fraction", fmt: fix(3), tick: fix(2), zero: true, meanOnly: true });
+}
+
+if (DATA.runs.length) {
+  tiles();
+  charts();
+  heat();
+  settings();
+  table();
+  let resizeTimer, lastWidth = innerWidth;
+  addEventListener("resize", () => { if (innerWidth === lastWidth) return; lastWidth = innerWidth; clearTimeout(resizeTimer); resizeTimer = setTimeout(charts, 150); });
+  addEventListener("beforeunload", () => sessionStorage.setItem("dash-features-scroll", String(scrollY)));
+  const y0 = +sessionStorage.getItem("dash-features-scroll"); if (y0) scrollTo(0, y0);
+} else {
+  document.getElementById("no-runs").hidden = false;
+  document.getElementById("content").hidden = true;
+}
+</script>
+</body>
+</html>

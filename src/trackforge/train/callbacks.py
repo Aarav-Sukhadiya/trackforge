@@ -253,6 +253,7 @@ def rollout_summary(episodes: list[dict]) -> dict:
     out = {
         "driving/completion_rate": len(laps) / len(episodes),
         "driving/off_track_per_km": off / max(km, 1e-6),
+        "driving/boulder_rate": sum(ep["outcome"] == "boulder" for ep in episodes) / len(episodes),
         "driving/top_speed": float(np.mean([ep["top_speed"] for ep in episodes])),
         "driving/episode_reward": float(np.mean([ep["reward_total"] for ep in episodes])),
         "driving/episode_steps": float(np.mean([ep["steps"] for ep in episodes])),

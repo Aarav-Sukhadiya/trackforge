@@ -57,6 +57,12 @@ class Hud:
 
         self.map_points = [self.to_map(x, y) for x, y in np.vstack([center, center[:1]])]
 
+        self.map_boulders = [] if track.boulders is None else [self.to_map(x, y) for x, y in track.boulders[:, :2]]
+
+        islands = [] if track.island is None else np.flatnonzero(track.island[:, 1] > track.island[:, 0])[::4]
+
+        self.map_islands = [self.to_map(*(track.center[j] + track.normal[j] * track.island[j].mean())) for j in islands]
+
     def to_map(self, x: float, y: float) -> tuple[float, float]:
         ox, oy = self.map_origin
 
@@ -299,6 +305,12 @@ class Hud:
 
         for a, b in itertools.pairwise(pts):
             rl.draw_line_ex(a, b, 3 * self.ui, (170, 176, 190, 255))
+
+        for x, y in self.map_islands:
+            rl.draw_circle(int(x), int(y), 2.5 * self.ui, (70, 170, 80, 255))
+
+        for x, y in self.map_boulders:
+            rl.draw_circle(int(x), int(y), 2.5 * self.ui, (190, 186, 180, 255))
 
         sx, sy = self.to_map(*self.session.track.center[0])
 

@@ -1,0 +1,24 @@
+# Training on featured tracks (env.track_version 2): changing width, boulders and islands, all tiers mixed.
+# The car gets 97 beams and a short memory of what they hit, and no information about the road ahead.
+# ent_coef and gamma are the best settings found with the old inputs and the old gearbox: a starting point.
+name: features
+seed: 1
+env:
+  kind: track
+  n_envs: 32
+  source: uniform
+  score_version: 2
+  track_version: 2
+train:
+  total_timesteps: 100_000_000
+  device: cuda
+  rollout_device: cpu
+  torch_threads: 2
+  ent_coef: 0.005
+ckpt:
+  every_steps: 5_000_000
+eval:
+  enabled: true
+  set: val-v3
+  threads: 2
+  videos: false

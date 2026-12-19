@@ -9,7 +9,7 @@ from pathlib import Path
 from trackforge.ckpt import store
 from trackforge.config import load_config
 from trackforge.evals.runner import best_key, evaluate
-from trackforge.evals.sets import load_set
+from trackforge.evals.sets import default_set, load_set
 from trackforge.telemetry import jsonl
 
 
@@ -213,13 +213,15 @@ def watch(run_dir: Path, set_name: str | None = None, pid: int | None = None, on
         writer.close()
 
 
-def reeval(run_dir: Path, set_name: str, threads: int | None = None) -> dict | None:
+def reeval(run_dir: Path, set_name: str | None = None, threads: int | None = None) -> dict | None:
     run_dir = Path(run_dir)
 
     cfg = load_config(run_dir / "config.yaml")
 
     if threads:
         pin_cores(threads)
+
+    set_name = set_name or default_set("val", cfg.env.track_version)
 
     eval_set = load_set(set_name)
 

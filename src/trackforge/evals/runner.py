@@ -13,6 +13,10 @@ EVAL_ENVS = 50
 
 KEEP = ("outcome", "termination", "steps", "lap_time", "t_star0", "s_max", "lap_length", "off_track_m", "top_speed", "difficulty", "dr")
 
+OUTCOMES = ("lap", "crash", "grass", "stall", "timeout", "boulder")
+
+CAUSES = ("boulder", "island", "pinch", "corner")
+
 
 def resolve(path: Path) -> Path:
     path = Path(path)
@@ -54,9 +58,11 @@ def build_policy(cfg: RunConfig):
     from gymnasium import spaces
     from stable_baselines3.common.policies import ActorCriticPolicy
 
-    from trackforge.env.track_env import OBS_BOUNDS
+    from trackforge.env.track_env import obs_layout
 
-    obs_space = spaces.Box(OBS_BOUNDS[:, 0].astype(np.float32), OBS_BOUNDS[:, 1].astype(np.float32), dtype=np.float32)
+    bounds = obs_layout(cfg.env.track_version).bounds
+
+    obs_space = spaces.Box(bounds[:, 0].astype(np.float32), bounds[:, 1].astype(np.float32), dtype=np.float32)
 
     act_space = spaces.Box(-1.0, 1.0, (2,), np.float32)
 
@@ -97,7 +103,7 @@ def run_jobs(
     seed: int = 0,
     n_envs: int = EVAL_ENVS,
 ) -> list[dict]:
-    from trackforge.env.track_env import VecTrackEnv
+    from trackforge.env.track_env import VecTrackEnv, policy_obs
 
     n = min(n_envs, len(jobs))
 
@@ -128,7 +134,7 @@ def run_jobs(
     results: list[dict | None] = [None] * len(jobs)
 
     while any(a is not None for a in assigned):
-        obs = env.state["obs"].astype(np.float32)
+        obs = policy_obs(policy, env, np.arange(n))
 
         with torch.no_grad():
             actions, _ = policy.predict(obs, deterministic=deterministic)
@@ -145,7 +151,7 @@ def run_jobs(
 
             record = infos[i]["episode_record"]
 
-            results[job] = {k: record[k] for k in KEEP}
+            results[job] = {k: record[k] for k in (*KEEP, "fail_at") if k in record}
 
             if queue:
                 nxt = queue.pop(0)
@@ -179,8 +185,11 @@ def summarize(per_track: list[dict]) -> dict:
             "completion": round(len(laps) / len(rows), 4),
             "progress": round(float(np.mean([min(r["s_max"] / r["lap_length"], 1.0) for r in rows])), 4),
             "off_track_per_km": round(off / max(km, 1e-6), 4),
-            "outcomes": {k: sum(r["outcome"] == k for r in rows) for k in ("lap", "crash", "grass", "stall", "timeout")},
+            "outcomes": {k: sum(r["outcome"] == k for r in rows) for k in OUTCOMES},
         }
+
+        if any("fail_at" in r for r in rows):
+            out["failures"] = {c: sum(r.get("fail_at") == c for r in rows) for c in CAUSES}
 
         if laps:
             out["lap_time_ratio"] = round(float(np.mean([r["lap_time"] / r["t_star0"] for r in laps])), 4)
@@ -211,7 +220,10 @@ def evaluate(path: Path, eval_set, indices: np.ndarray | None = None, n_envs: in
 
     indices = np.arange(len(eval_set)) if indices is None else np.asarray(indices)
 
-    env_cfg = cfg.env.model_copy(update={"score_version": eval_set.score_version})
+    # An old policy on a new set gets its 57 inputs from policy_obs; a new policy always needs the new env.
+    track_version = max(cfg.env.track_version, eval_set.track_version)
+
+    env_cfg = cfg.env.model_copy(update={"score_version": eval_set.score_version, "track_version": track_version})
 
     t0 = time.perf_counter()
 
