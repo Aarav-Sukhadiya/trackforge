@@ -83,19 +83,21 @@ def end_to_end(rollouts: int = 3, device: str = "cpu", seed: int = 0) -> dict:
     return {"device": device, "rollouts": rollouts, "env_steps": per_rollout * rollouts, "seconds": round(elapsed, 2), "steps_per_s": round(per_rollout * rollouts / elapsed)}
 
 
-def solvability(per_tier: int = 50, tiers: tuple[int, ...] = (0, 1, 2, 3, 4), max_skipped_m: float = 10.0) -> dict:
+def solvability(per_tier: int = 50, tiers: tuple[int, ...] = (0, 1, 2, 3, 4), max_skipped_m: float = 10.0, track_version: int = 1) -> dict:
     out = []
 
-    streams = TrackStreams(1, 4)
+    score_version = 1 if track_version == 1 else 2
+
+    streams = TrackStreams(score_version, 4, track_version=track_version)
 
     for tier in tiers:
-        env = VecTrackEnv(EnvConfig(n_envs=per_tier, source="tier", tier=tier), 0, streams)
+        env = VecTrackEnv(EnvConfig(n_envs=per_tier, source="tier", tier=tier, score_version=score_version, track_version=track_version), 0, streams)
 
         records = run_controller(env)
 
         laps = [r for r in records if r["outcome"] == "lap" and r["skipped_m"] <= max_skipped_m]
 
-        failed = [{"seed": r["seed"], "outcome": r["outcome"], "progress": round(r["s_max"] / r["lap_length"], 3)} for r in records if r not in laps]
+        failed = [{"seed": r["seed"], "outcome": r["outcome"], "progress": round(r["s_max"] / r["lap_length"], 3), **({"fail_at": r["fail_at"]} if "fail_at" in r else {})} for r in records if r not in laps]
 
         ratio = float(np.mean([r["lap_time"] / r["t_star0"] for r in laps])) if laps else None
 

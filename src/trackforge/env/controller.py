@@ -5,7 +5,8 @@ import numpy as np
 from trackforge.env import kernel as K
 from trackforge.physics import vehicle as V
 from trackforge.physics.car import nominal_car
-from trackforge.score.profile import speed_profile
+from trackforge.gen.safeline import ensure_line
+from trackforge.score.profile import line_speed, speed_profile
 
 MU_FACTOR = 0.6
 
@@ -22,6 +23,11 @@ SLIP_LIMIT = 0.08
 LOOKAHEAD_BASE_M = 6.0
 
 LOOKAHEAD_PER_MS = 0.6
+
+# Featured tracks need the line held to about 0.6 m, so the aim point is closer.
+LINE_LOOKAHEAD_BASE_M = 3.0
+
+LINE_LOOKAHEAD_PER_MS = 0.25
 
 YAW_GAIN = 0.3
 
@@ -42,7 +48,11 @@ class ProfileController:
         cached, v = self.profiles[i]
 
         if cached is not track:
-            v = speed_profile(track.kappa, track.length, self.car, self.mu).v
+            if track.track_version > 1:
+                # Round boulders and islands along the safe line, at the speeds that line allows.
+                v = line_speed(track, self.car, self.mu).v
+            else:
+                v = speed_profile(track.kappa, track.length, self.car, self.mu).v
 
             self.profiles[i] = (track, v)
 
@@ -108,13 +118,17 @@ class ProfileController:
 
         y = ph[V.Y] + vx * math.sin(yaw) * delay
 
-        look = LOOKAHEAD_BASE_M + LOOKAHEAD_PER_MS * max(vx, 0.0)
+        featured = track.track_version > 1
 
-        j = (idx + int(look + vx * delay)) % n
+        base, per_ms = (LINE_LOOKAHEAD_BASE_M, LINE_LOOKAHEAD_PER_MS) if featured else (LOOKAHEAD_BASE_M, LOOKAHEAD_PER_MS)
 
-        dx = track.center[j, 0] - x
+        j = (idx + int(base + per_ms * max(vx, 0.0) + vx * delay)) % n
 
-        dy = track.center[j, 1] - y
+        aim = track.center[j] + track.normal[j] * ensure_line(track, self.car)[j] if featured else track.center[j]
+
+        dx = aim[0] - x
+
+        dy = aim[1] - y
 
         local_y = -math.sin(yaw) * dx + math.cos(yaw) * dy
 

@@ -8,12 +8,15 @@ from trackforge.config import EnvConfig
 from trackforge.env import kernel as K
 from trackforge.env import memory as M
 from trackforge.env import sensors as S
+from trackforge.env.controller import run_controller
 from trackforge.env.track_env import REWARD_COMPONENTS, VecTrackEnv, legacy_obs, obs_layout
 from trackforge.gen.generate import generate
 from trackforge.gen.params import TrackParams, params_at
 from trackforge.gen.track import Track
 from trackforge.physics import vehicle as V
 from trackforge.race.env import race_env
+from trackforge.score.sample import sample
+from trackforge.score.scorer import load_scorer
 
 from helpers import featured, on_road, oval
 
@@ -446,3 +449,33 @@ def test_obs_stats_are_grouped_and_stay_in_bounds():
     assert len(stats["min"]) == len(stats["var"]) == len(layout.stat_names) == 26
 
     assert np.all(np.array(stats["min"]) >= layout.stat_bounds[:, 0]) and np.all(np.array(stats["max"])[K.N_OWN :] <= 1.0)
+
+
+def test_lateral_input_is_relative_to_the_side_the_car_is_on():
+    env = env_on(featured(oval(), half_left=8.0, half_right=4.0))
+
+    at = obs_layout(2).names.index("lateral_offset")
+
+    for lat, want in ((4.0, 0.5), (-2.0, -0.5)):
+        put(env, 60, lat)
+
+        env.step(REST)
+
+        assert env.state["obs"][0, at] == pytest.approx(want, abs=0.01)
+
+
+def test_controller_finishes_featured_tracks():
+    records = []
+
+    for tier in range(5):
+        tracks = [sample(load_scorer(2), tier, 2, (6,), k, track_version=2).track for k in range(8)]
+
+        env = VecTrackEnv(EnvConfig(n_envs=8, track_workers=0, track_version=2, score_version=2), 0)
+
+        env.dr_override = 0.0
+
+        env.set_fixed_tracks(tracks)
+
+        records += [(tier, r["fail_at"], r["outcome"]) for r in run_controller(env)]
+
+    assert len(records) == 40 and [r for r in records if r[2] != "lap"] == []

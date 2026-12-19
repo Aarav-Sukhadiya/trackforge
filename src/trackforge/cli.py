@@ -327,7 +327,7 @@ app.add_typer(eval_app, name="eval")
 @eval_app.command("build-set")
 def eval_build_set(
     kind: Annotated[str, typer.Option(help="val (split 4) or heldout (split 1).")],
-    version: Annotated[int, typer.Option(help="score_version that tiers the set.")],
+    version: Annotated[int, typer.Option(help="Set version: 1 and 2 are plain tracks, 3 adds changing width, boulders and islands.")],
     per_tier: Annotated[int, typer.Option(help="Tracks per tier.")] = 50,
 ):
     """Build and freeze an eval set as data/sets/<kind>-v<version>.npz (refuses to overwrite)."""
@@ -627,10 +627,11 @@ def env_bench(
 @env_app.command("solvability")
 def env_solvability(
     per_tier: Annotated[int, typer.Option(help="Tier-stream tracks per tier.")] = 50,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
 ) -> None:
     from trackforge.env.bench import solvability
 
-    result = solvability(per_tier)
+    result = solvability(per_tier, track_version=track_version)
 
     typer.echo(json.dumps(result, indent=1))
 
