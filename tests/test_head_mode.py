@@ -7,13 +7,14 @@ import sys
 import numpy as np
 import pytest
 
+from trackforge.env import kernel as K
 from trackforge.env.controller import ProfileController
 from trackforge.render.demo import demo_track
 from trackforge.render.session import HeadSession, ScriptDriver, demo_env
 
 
-def headless_run():
-    track = demo_track(3, 0)
+def headless_run(track_version):
+    track = demo_track(3, 0, version=track_version, track_version=track_version)
 
     env = demo_env(track)
 
@@ -35,9 +36,9 @@ def headless_run():
     return track, np.array(actions), np.array(trajectory), outcomes
 
 
-@pytest.fixture(scope="module")
-def reference():
-    return headless_run()
+@pytest.fixture(scope="module", params=[1, 2], ids=["plain", "featured"])
+def reference(request):
+    return headless_run(request.param)
 
 
 def stub_draw(session, alpha):
@@ -207,3 +208,39 @@ def test_headless_never_imports_pyray():
     assert out.returncode == 0, out.stderr
 
     assert out.stdout.strip() == "False"
+
+
+def test_demo_puts_any_policy_on_a_featured_track(tmp_path, monkeypatch):
+    from trackforge.config import EnvConfig, RunConfig
+    from trackforge.evals.runner import build_policy
+    from trackforge.render import demo
+
+    for trained_on, asked, track_version in ((1, None, 1), (1, 2, 2), (2, None, 2)):
+        cfg = EnvConfig(track_version=trained_on, score_version=2)
+
+        monkeypatch.setattr(demo, "load_policy", lambda _, cfg=cfg: (build_policy(RunConfig(env=cfg)), cfg, tmp_path / "run" / "ckpt" / "1"))
+
+        session, _ = demo.build_session("policy", 3, 1, ckpt=tmp_path, track_version=asked)
+
+        assert session.track.track_version == track_version
+
+        for _ in range(5):
+            session.step()
+
+
+def test_off_track_light_follows_the_local_edges_and_islands():
+    track = demo_track(3, 0, version=2, track_version=2)
+
+    session = HeadSession(demo_env(track), ScriptDriver(np.zeros((1, 2))))
+
+    j = int(np.argmax(track.island[:, 1] - track.island[:, 0]))
+
+    x, y = track.center[j] + track.normal[j] * track.island[j].mean()
+
+    session.env.state["phys"][0, :2] = x, y
+
+    session.env.state["ei"][0, K.IDX] = j
+
+    session.step()
+
+    assert session.view(0, 1.0)["off_track"]

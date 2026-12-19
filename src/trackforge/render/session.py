@@ -10,7 +10,7 @@ from trackforge.env.track_env import VecTrackEnv, policy_obs
 from trackforge.gen.track import Track
 from trackforge.physics import vehicle as V
 from trackforge.physics.car import nominal_car
-from trackforge.score.profile import speed_profile
+from trackforge.score.profile import line_speed, speed_profile
 
 SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
 
@@ -109,7 +109,10 @@ class LapLog:
 
 
 def demo_env(track: Track, cfg: EnvConfig | None = None, n: int = 1) -> VecTrackEnv:
-    cfg = (cfg or EnvConfig()).model_copy(update={"n_envs": n, "track_workers": 0, "kind": "track"})
+    cfg = cfg or EnvConfig()
+
+    # A featured track needs the featured env whatever the policy was trained on (policy_obs translates).
+    cfg = cfg.model_copy(update={"n_envs": n, "track_workers": 0, "kind": "track", "track_version": max(cfg.track_version, track.track_version)})
 
     cfg = cfg.model_copy(update={"domain_rand": cfg.domain_rand.model_copy(update={"enabled": False})})
 
@@ -160,7 +163,9 @@ class HeadSession:
 
         car = nominal_car(env.cfg.car)
 
-        self.v_ref = speed_profile(self.track.kappa, self.track.length, car).v
+        featured = self.track.track_version > 1
+
+        self.v_ref = line_speed(self.track, car).v if featured else speed_profile(self.track.kappa, self.track.length, car).v
 
     @property
     def speed(self) -> float:
@@ -302,5 +307,5 @@ class HeadSession:
             "difficulty": float(meta[0]),
             "tier": int(meta[1]),
             "t_star0": float(meta[3]),
-            "off_track": abs(ef[K.LAT]) > self.track.width / 2,
+            "off_track": bool(ef[K.ON_PREV] < 0.5),
         }

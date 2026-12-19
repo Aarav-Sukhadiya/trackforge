@@ -491,11 +491,12 @@ def demo(
     width: Annotated[int, typer.Option(help="Window or video width.")] = 1280,
     height: Annotated[int, typer.Option(help="Window or video height.")] = 720,
     bench: Annotated[int, typer.Option(help="Time this many frames in a hidden window (the M4 60 FPS check) instead.")] = 0,
+    track_version: Annotated[int | None, typer.Option(min=1, max=2, help="1 plain, 2 with changing width, boulders and islands (default: what the checkpoint trained on).")] = None,
 ):
     """Head mode: watch, drive or record a car on a track (raylib, 60 FPS)."""
     from trackforge.render.demo import build_session
 
-    session, labels = build_session(driver or ("policy" if ckpt else "controller"), tier, seed, npz, ckpt)
+    session, labels = build_session(driver or ("policy" if ckpt else "controller"), tier, seed, npz, ckpt, track_version)
 
     from trackforge.render.app import HELP, App
 

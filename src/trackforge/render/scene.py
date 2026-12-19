@@ -3,7 +3,8 @@ import math
 import numpy as np
 import pyray as rl
 
-from trackforge.gen.track import KERB
+from trackforge.env.sensors import CAR_LENGTH, CAR_WIDTH
+from trackforge.gen.track import KERB, Track
 from trackforge.physics import vehicle as V
 from trackforge.render.session import MAX_SKIDS, HeadSession
 
@@ -17,10 +18,6 @@ SKID_W = 0.22
 
 STRIPE_M = 24.0
 
-CAR_LENGTH = 4.5
-
-CAR_WIDTH = 1.9
-
 GRASS = [(46, 112, 52, 255), (52, 122, 58, 255)]
 
 RUNOFF = (78, 128, 66, 255)
@@ -32,6 +29,12 @@ KERB_COLORS = [(214, 38, 38, 255), (240, 240, 240, 255)]
 EDGE = (232, 232, 232, 255)
 
 CAR_BODY = (230, 72, 30, 255)
+
+BOULDER_SHADOW = (0, 0, 0, 90)
+
+BOULDER_SIDE = (92, 90, 88, 255)
+
+BOULDER_TOP = (168, 164, 158, 255)
 
 
 def speed_colors(v: np.ndarray, span: float) -> np.ndarray:
@@ -144,6 +147,56 @@ def asphalt_texture(size: int = 256):
     return texture
 
 
+def boulder_shapes(track: Track) -> tuple[list, list]:
+    """Triangles and colours of the boulders seen from above: shadow, body, and a lighter top."""
+    parts, colors = [], []
+
+    for x, y, kind, size, angle in track.boulders:
+        corners = 24 if kind == 0 else 4
+
+        reach = size if kind == 0 else size * math.sqrt(2.0)
+
+        a = angle + math.pi / 4 + np.arange(corners + 1) * 2 * math.pi / corners
+
+        ring = np.column_stack([np.cos(a), np.sin(a)]) * reach
+
+        for offset, scale, color in (((0.45, -0.45), 1.0, BOULDER_SHADOW), ((0.0, 0.0), 1.0, BOULDER_SIDE), ((-0.08, 0.08), 0.78, BOULDER_TOP)):
+            mid = np.array([x, y]) + offset
+
+            rim = mid + ring * scale
+
+            tri = np.stack([np.broadcast_to(mid, (corners, 2)), rim[:-1], rim[1:]], 1).reshape(-1, 2)
+
+            parts.append(tri)
+
+            colors.append(np.tile(np.array(color, np.uint8), (len(tri), 1)))
+
+    return parts, colors
+
+
+def island_shapes(track: Track) -> tuple[list, list]:
+    c, n = track.center, track.normal
+
+    low, high = (c + n * track.island[:, [k]] for k in (0, 1))
+
+    inside = track.island[:, 1] > track.island[:, 0]
+
+    inside &= np.roll(inside, -1)
+
+    edge = np.minimum(EDGE_LINE_M, (track.island[:, 1] - track.island[:, 0]) / 2)[:, None]
+
+    parts, colors = [], []
+
+    for a, b, color in ((low, high, GRASS[0]), (low, low + n * edge, EDGE), (high, high - n * edge, EDGE)):
+        tri, _ = strip(a, b, inside)
+
+        parts.append(tri)
+
+        colors.append(np.tile(np.array(color, np.uint8), (len(tri), 1)))
+
+    return parts, colors
+
+
 class Scene:
     def __init__(self, session: HeadSession):
         self.session = session
@@ -164,7 +217,7 @@ class Scene:
 
         c, n = track.center, track.normal
 
-        half = track.width / 2
+        half_l, half_r = track.halves()
 
         lo = np.minimum(track.left.min(0), track.right.min(0)) - 150
 
@@ -202,9 +255,11 @@ class Scene:
 
         u0, u1 = s[idx] / 8.0, s_next[idx] / 8.0
 
-        v_l, v_r = np.zeros(len(idx)), np.full(len(idx), track.width / 8.0)
+        v_l, v_r = -half_l[idx] / 8.0, half_r[idx] / 8.0
 
-        uv = np.stack([np.column_stack([u0, v_l]), np.column_stack([u0, v_r]), np.column_stack([u1, v_l]), np.column_stack([u1, v_l]), np.column_stack([u0, v_r]), np.column_stack([u1, v_r])], 1).reshape(-1, 2)
+        w_l, w_r = np.roll(v_l, -1), np.roll(v_r, -1)
+
+        uv = np.stack([np.column_stack([u0, v_l]), np.column_stack([u0, v_r]), np.column_stack([u1, w_l]), np.column_stack([u1, w_l]), np.column_stack([u0, v_r]), np.column_stack([u1, w_r])], 1).reshape(-1, 2)
 
         self.texture = asphalt_texture()
 
@@ -242,7 +297,7 @@ class Scene:
 
         cells = 6
 
-        w = track.width / cells
+        w = (half_l[0] + half_r[0]) / cells
 
         checks = []
 
@@ -250,7 +305,7 @@ class Scene:
 
         for row in range(2):
             for col in range(cells):
-                lat0 = -half + col * w
+                lat0 = -half_r[0] + col * w
 
                 a0 = c[0] + n[0] * lat0 + track.tangent[0] * row * w
 
@@ -268,11 +323,21 @@ class Scene:
 
         colors += check_colors
 
+        for shapes, there in ((island_shapes, track.island), (boulder_shapes, track.boulders)):
+            if there is not None and len(there):
+                more, more_colors = shapes(track)
+
+                parts += more
+
+                colors += more_colors
+
         self.markings = make_model(np.concatenate(parts), np.concatenate(colors))
 
         self.gates_model = self.make_gates(getattr(session, "gates", None))
 
-        tri, idx = strip(c + n * OVERLAY_M / 2, c - n * OVERLAY_M / 2)
+        line = c if track.line is None else c + n * track.line[:, None]
+
+        tri, idx = strip(line + n * OVERLAY_M / 2, line - n * OVERLAY_M / 2)
 
         v = session.v_ref
 
@@ -336,7 +401,7 @@ class Scene:
 
         cells = 8
 
-        w = track.width / cells
+        half_l, half_r = track.halves()
 
         parts, colors = [], []
 
@@ -348,9 +413,11 @@ class Scene:
 
             c, n, t = track.center[k], track.normal[k], track.tangent[k]
 
+            w = (half_l[k] + half_r[k]) / cells
+
             for row in range(2):
                 for col in range(cells):
-                    a0 = c + n * (-track.width / 2 + col * w) + t * row * 0.6
+                    a0 = c + n * (-half_r[k] + col * w) + t * row * 0.6
 
                     a1, b0 = a0 + t * 0.6, a0 + n * w
 
