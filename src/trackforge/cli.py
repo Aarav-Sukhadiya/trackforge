@@ -84,8 +84,11 @@ def gen_track(
     params_json: Annotated[str | None, typer.Option("--params", help="TrackParams as JSON (overrides --t).")] = None,
     out: Annotated[Path | None, typer.Option(help="Write the track to this .npz file.")] = None,
     png: Annotated[Path | None, typer.Option(help="Also draw it to this PNG.")] = None,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands.")] = 1,
+    tier: Annotated[int, typer.Option(min=0, max=4, help="Tier whose features to add (track version 2).")] = 4,
 ):
     """Generate one track and print its summary."""
+    from trackforge.gen.features import decorate
     from trackforge.gen.generate import generate
     from trackforge.gen.plot import grid_figure
     from trackforge.gen.track import InvalidTrackError
@@ -97,10 +100,21 @@ def gen_track(
 
         raise typer.Exit(1) from None
 
+    if track_version == 2:
+        from trackforge.physics.car import nominal_car
+
+        track = decorate(track, tier, nominal_car())
+
+        if track is None:
+            typer.echo(json.dumps({"split": split, "seed": seed, "valid": False, "failures": [f"tier {tier} features do not fit"]}))
+
+            raise typer.Exit(1)
+
     summary = {
         "split": split,
         "seed": seed,
         "valid": True,
+        "track_version": track.track_version,
         "attempt": track.attempt,
         "length_m": round(track.length, 1),
         "min_radius_m": round(1 / float(abs(track.kappa).max()), 2),

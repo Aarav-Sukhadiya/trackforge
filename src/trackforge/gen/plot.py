@@ -9,6 +9,8 @@ ASPHALT_COLOR = "#3a3d42"
 
 GRASS_COLOR = "#2f6b33"
 
+BOULDER_COLOR = "#e8e2d4"
+
 KERB_COLORS = ("#d62828", "#f1f1f1")
 
 
@@ -37,6 +39,9 @@ def draw_track(ax, track: Track, title: str | None = None) -> None:
 
             ax.add_collection(LineCollection(segs, colors=colors, linewidths=1.6))
 
+    if track.island is not None:
+        draw_features(ax, track)
+
     for edge in (track.left, track.right):
         closed = np.vstack([edge, edge[:1]])
 
@@ -62,6 +67,36 @@ def draw_track(ax, track: Track, title: str | None = None) -> None:
 
     if title:
         ax.set_title(title, fontsize=7, color="#e6e6e6")
+
+
+def draw_features(ax, track: Track) -> None:
+    from matplotlib.patches import Circle, Rectangle
+
+    inside = track.island[:, 1] > track.island[:, 0]
+
+    low, high = (track.center + track.normal * track.island[:, [k]] for k in (0, 1))
+
+    starts = np.flatnonzero(inside & ~np.roll(inside, 1))
+
+    for a in starts:
+        b = a + int(np.argmin(inside[a:])) if not inside[a:].all() else track.n
+
+        ring = np.vstack([low[a:b], high[a:b][::-1]])
+
+        ax.fill(ring[:, 0], ring[:, 1], color=GRASS_COLOR, ec="white", lw=0.4)
+
+    if track.line is not None:
+        path = track.center + track.normal * track.line[:, None]
+
+        ax.plot(*np.vstack([path, path[:1]]).T, color="#ffd166", lw=0.5, alpha=0.8)
+
+    for x, y, kind, size, angle in track.boulders:
+        if kind > 0.5:
+            patch = Rectangle((x - size, y - size), 2 * size, 2 * size, angle=np.degrees(angle), rotation_point="center", color=BOULDER_COLOR, zorder=5)
+        else:
+            patch = Circle((x, y), size, color=BOULDER_COLOR, zorder=5)
+
+        ax.add_patch(patch)
 
 
 def grid_figure(tracks: list[tuple[Track, str]], out: str | Path, cols: int = 5) -> Path:
