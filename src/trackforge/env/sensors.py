@@ -9,7 +9,7 @@ import math
 import numpy as np
 from numba import njit
 
-from trackforge.env import kernel as K
+from trackforge.env.rays import cast_ray
 
 CAR_LENGTH = 4.5
 
@@ -136,7 +136,7 @@ def cast_edges(out, boulder_m, edges, n, origin, dims, start, items, x, y, yaw):
         dy = s * BEAM_DIRS[k, 0] + c * BEAM_DIRS[k, 1]
 
         # No need to look past a boulder: whatever is behind it is hidden anyway.
-        t = K.cast_ray(edges, n, origin, dims, start, items, x, y, dx, dy, boulder_m[k])
+        t = cast_ray(edges, n, origin, dims, start, items, x, y, dx, dy, boulder_m[k])
 
         out[k] = t if t < boulder_m[k] else BEAM_M
 

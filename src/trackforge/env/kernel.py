@@ -3,15 +3,10 @@ import math
 import numpy as np
 from numba import njit, prange
 
+from trackforge.env import memory as M
+from trackforge.env import sensors as S
+from trackforge.env.rays import GRID_M, MAX_CELLS, MAX_EDGES, MAX_ITEMS, MAX_POINTS, build_grid, cast_ray, hit_segment, segment_ends  # noqa: F401
 from trackforge.physics import vehicle as V
-
-MAX_POINTS = 2100
-
-GRID_M = 10.0
-
-MAX_CELLS = 120 * 120
-
-MAX_ITEMS = 8 * MAX_POINTS
 
 WINDOW = 12
 
@@ -27,7 +22,19 @@ RUNOFF_M = 5.0
 
 KAPPA_SCALE = 10.0
 
-N_OBS = 57
+N_OBS = 57  # track_version 1
+
+N_OWN = 22  # the inputs about the car itself; both versions start with them
+
+EDGE_AT = N_OWN
+
+BOULDER_AT = EDGE_AT + S.N_BEAMS
+
+MEMORY_AT = BOULDER_AT + S.N_BEAMS
+
+N_SENSED = MEMORY_AT + 2 * M.SLICES  # track_version 2: 312
+
+MAX_BOULDERS = 24
 
 N_REWARD = 8
 
@@ -39,9 +46,9 @@ IDX, STEPS, STEP_LIMIT, CLAMP_HITS, JUMPS_ON_TRACK, NAN_COUNT, OBS_N = range(7)
 
 N_EI = 7
 
-NONE, LAP, CRASH, GRASS_OUT, TIMEOUT, STALL = range(6)
+NONE, LAP, CRASH, GRASS_OUT, TIMEOUT, STALL, BOULDER = range(7)
 
-OUTCOMES = ["", "lap", "crash", "grass", "timeout", "stall"]
+OUTCOMES = ["", "lap", "crash", "grass", "timeout", "stall", "boulder"]
 
 
 class TrackBank:
@@ -58,15 +65,23 @@ class TrackBank:
 
         self.surface = np.zeros((n, MAX_POINTS, 2), np.int64)
 
-        self.edges = np.zeros((n, 2 * MAX_POINTS, 2))
+        self.edges = np.zeros((n, MAX_EDGES, 2))
 
-        self.edge_open = np.zeros((n, 2 * MAX_POINTS), np.bool_)
+        self.edge_open = np.zeros((n, MAX_EDGES), np.bool_)
 
         self.npts = np.zeros(n, np.int64)
 
         self.length = np.zeros(n)
 
-        self.half_w = np.zeros(n)
+        self.half_l = np.zeros((n, MAX_POINTS))
+
+        self.half_r = np.zeros((n, MAX_POINTS))
+
+        self.island = np.zeros((n, MAX_POINTS, 2))
+
+        self.boulders = np.zeros((n, MAX_BOULDERS, 5))
+
+        self.n_boulders = np.zeros(n, np.int64)
 
         self.grid_origin = np.zeros((n, 2))
 
@@ -102,17 +117,54 @@ class TrackBank:
 
         self.length[i] = track.length
 
-        self.half_w[i] = track.width / 2
+        self.half_l[i, :n], self.half_r[i, :n] = track.halves()
+
+        self.island[i, :n] = 0.0 if track.island is None else track.island
+
+        self.n_boulders[i] = 0 if track.boulders is None else len(track.boulders)
+
+        if self.n_boulders[i] > MAX_BOULDERS:
+            raise ValueError(f"track has {self.n_boulders[i]} boulders, more than {MAX_BOULDERS}")
+
+        if self.n_boulders[i]:
+            self.boulders[i, : self.n_boulders[i]] = track.boulders
 
         self.edge_open[i] = False
 
         if track.edge_open is not None:
             self.edge_open[i, : 2 * n] = track.edge_open
 
-        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i], self.edge_open[i])
+        extra = 0 if track.island is None else self.add_islands(i, track)
+
+        ok = build_grid(self.edges[i], n, self.grid_origin[i], self.grid_dims[i], self.grid_start[i], self.grid_items[i], self.edge_open[i], extra)
 
         if not ok:
             raise ValueError("track does not fit the rangefinder grid")
+
+    def add_islands(self, i: int, track) -> int:
+        """Append the island outlines to the edges; returns how many points were added."""
+        inside = np.flatnonzero(track.island[:, 1] > track.island[:, 0])
+
+        at = 2 * track.n
+
+        for run in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1):
+            if len(run) == 0:
+                continue
+
+            low, high = (track.center[run] + track.normal[run] * track.island[run][:, [k]] for k in (0, 1))
+
+            ring = np.vstack([low, high[::-1], low[:1]])
+
+            if at + len(ring) > MAX_EDGES:
+                raise ValueError("the islands have too many edge points")
+
+            self.edges[i, at : at + len(ring)] = ring
+
+            at += len(ring)
+
+            self.edge_open[i, at - 1] = True
+
+        return at - 2 * track.n
 
     def arrays(self) -> tuple:
         return (
@@ -125,227 +177,16 @@ class TrackBank:
             self.edges,
             self.npts,
             self.length,
-            self.half_w,
+            self.half_l,
+            self.half_r,
+            self.island,
+            self.boulders,
+            self.n_boulders,
             self.grid_origin,
             self.grid_dims,
             self.grid_start,
             self.grid_items,
         )
-
-
-@njit(cache=True)
-def build_grid(edges, n, origin, dims, start, items, open_):
-    lo_x = edges[0, 0]
-
-    lo_y = edges[0, 1]
-
-    hi_x = lo_x
-
-    hi_y = lo_y
-
-    for k in range(2 * n):
-        lo_x = min(lo_x, edges[k, 0])
-
-        lo_y = min(lo_y, edges[k, 1])
-
-        hi_x = max(hi_x, edges[k, 0])
-
-        hi_y = max(hi_y, edges[k, 1])
-
-    origin[0] = lo_x - GRID_M
-
-    origin[1] = lo_y - GRID_M
-
-    nx = int((hi_x - origin[0]) / GRID_M) + 2
-
-    ny = int((hi_y - origin[1]) / GRID_M) + 2
-
-    dims[0] = nx
-
-    dims[1] = ny
-
-    if nx * ny > MAX_CELLS:
-        return False
-
-    count = np.zeros(nx * ny + 1, np.int64)
-
-    for pass_ in range(2):
-        if pass_ == 1:
-            start[0] = 0
-
-            for c in range(nx * ny):
-                start[c + 1] = start[c] + count[c]
-
-            if start[nx * ny] > MAX_ITEMS:
-                return False
-
-            count[:] = 0
-
-        for seg in range(2 * n):
-            if open_[seg]:
-                continue
-
-            a, b = segment_ends(seg, n)
-
-            x0 = int((min(edges[a, 0], edges[b, 0]) - origin[0]) / GRID_M)
-
-            x1 = int((max(edges[a, 0], edges[b, 0]) - origin[0]) / GRID_M)
-
-            y0 = int((min(edges[a, 1], edges[b, 1]) - origin[1]) / GRID_M)
-
-            y1 = int((max(edges[a, 1], edges[b, 1]) - origin[1]) / GRID_M)
-
-            for cx in range(x0, x1 + 1):
-                for cy in range(y0, y1 + 1):
-                    c = cy * nx + cx
-
-                    if pass_ == 1:
-                        items[start[c] + count[c]] = seg
-
-                    count[c] += 1
-
-    return True
-
-
-@njit(cache=True)
-def segment_ends(seg, n):
-    if seg < n:
-        return seg, (seg + 1) % n
-
-    k = seg - n
-
-    return n + k, n + (k + 1) % n
-
-
-@njit(cache=True)
-def hit_segment(ox, oy, dx, dy, ax, ay, bx, by):
-    ex = bx - ax
-
-    ey = by - ay
-
-    den = dx * ey - dy * ex
-
-    if den == 0.0:
-        return -1.0
-
-    qx = ax - ox
-
-    qy = ay - oy
-
-    t = (qx * ey - qy * ex) / den
-
-    u = (qx * dy - qy * dx) / den
-
-    if t < 0.0 or u < 0.0 or u > 1.0:
-        return -1.0
-
-    return t
-
-
-@njit(cache=True)
-def cast_ray(edges, n, origin, dims, start, items, ox, oy, dx, dy, max_len):
-    nx = dims[0]
-
-    ny = dims[1]
-
-    gx = (ox - origin[0]) / GRID_M
-
-    gy = (oy - origin[1]) / GRID_M
-
-    t_enter = 0.0
-
-    if gx < 0 or gy < 0 or gx >= nx or gy >= ny:
-        t_lo = 0.0
-
-        t_hi = max_len / GRID_M
-
-        for axis in range(2):
-            g = gx if axis == 0 else gy
-
-            d = dx if axis == 0 else dy
-
-            size = nx if axis == 0 else ny
-
-            if d == 0.0:
-                if g < 0 or g >= size:
-                    return max_len
-            else:
-                t1 = (0.0 - g) / d
-
-                t2 = (size - g) / d
-
-                t_lo = max(t_lo, min(t1, t2))
-
-                t_hi = min(t_hi, max(t1, t2))
-
-        if t_lo >= t_hi:
-            return max_len
-
-        t_enter = t_lo + 1e-9
-
-        gx += dx * t_enter
-
-        gy += dy * t_enter
-
-    cx = min(max(int(gx), 0), nx - 1)
-
-    cy = min(max(int(gy), 0), ny - 1)
-
-    step_x = 1 if dx > 0 else -1
-
-    step_y = 1 if dy > 0 else -1
-
-    inf = 1e30
-
-    t_dx = abs(1.0 / dx) if dx != 0.0 else inf
-
-    t_dy = abs(1.0 / dy) if dy != 0.0 else inf
-
-    if dx > 0:
-        t_x = (cx + 1 - gx) * t_dx
-    elif dx < 0:
-        t_x = (gx - cx) * t_dx
-    else:
-        t_x = inf
-
-    if dy > 0:
-        t_y = (cy + 1 - gy) * t_dy
-    elif dy < 0:
-        t_y = (gy - cy) * t_dy
-    else:
-        t_y = inf
-
-    best = max_len
-
-    while True:
-        c = cy * nx + cx
-
-        for k in range(start[c], start[c + 1]):
-            a, b = segment_ends(items[k], n)
-
-            t = hit_segment(ox, oy, dx, dy, edges[a, 0], edges[a, 1], edges[b, 0], edges[b, 1])
-
-            if t >= 0.0 and t < best:
-                best = t
-
-        t_next = t_enter + min(t_x, t_y)
-
-        if best <= t_next * GRID_M or t_next * GRID_M >= max_len:
-            break
-
-        if t_x < t_y:
-            cx += step_x
-
-            t_x += t_dx
-        else:
-            cy += step_y
-
-            t_y += t_dy
-
-        if cx < 0 or cy < 0 or cx >= nx or cy >= ny:
-            break
-
-    return min(best, max_len)
 
 
 @njit(cache=True)
@@ -408,17 +249,19 @@ def project(center, s, n, length, px, py, idx):
 
 
 @njit(cache=True)
-def wheel_surface(center, tangent, normal, surface, n, half_w, idx, kerb_w, wx, wy):
+def wheel_surface(center, tangent, normal, surface, n, half_l, half_r, island, idx, kerb_w, wx, wy):
     along = (wx - center[idx, 0]) * tangent[idx, 0] + (wy - center[idx, 1]) * tangent[idx, 1]
 
     j = (idx + int(math.floor(along + 0.5))) % n
 
     d = (wx - center[j, 0]) * normal[j, 0] + (wy - center[j, 1]) * normal[j, 1]
 
-    if abs(d) > half_w:
-        return V.GRASS
-
     side = 0 if d > 0 else 1
+
+    half_w = half_l[j] if d > 0 else half_r[j]
+
+    if abs(d) > half_w or island[j, 0] < d < island[j, 1]:
+        return V.GRASS
 
     if surface[j, side] == V.KERB and abs(d) >= half_w - kerb_w:
         return V.KERB
@@ -432,7 +275,8 @@ def wrap_angle(a):
 
 
 @njit(cache=True)
-def observe(o, ph, p, ef, ei, wsurf, kappa, edges, n, length, half_w, origin, dims, start, items, grass_limit):
+def observe_own(o, ph, p, ef, ei, wsurf, length, half_l, half_r, grass_limit):
+    """Inputs 0-21: the car itself and where it is on the road right now."""
     v_top = p[V.V_TOP]
 
     o[0] = ph[V.VX] / v_top
@@ -470,9 +314,15 @@ def observe(o, ph, p, ef, ei, wsurf, kappa, edges, n, length, half_w, origin, di
 
     o[19] = min(max(1.0 - ef[S_MAX] / length, 0.0), 1.0)
 
-    o[20] = ef[LAT] / half_w
+    o[20] = ef[LAT] / (half_l[ei[IDX]] if ef[LAT] > 0 else half_r[ei[IDX]])
 
     o[21] = ef[HEAD] / math.pi
+
+
+@njit(cache=True)
+def observe(o, ph, p, ef, ei, wsurf, kappa, edges, n, length, half_l, half_r, origin, dims, start, items, grass_limit):
+    """The 57 inputs of track_version 1: 15 rangefinders and the peak curvature of the next 300 m."""
+    observe_own(o, ph, p, ef, ei, wsurf, length, half_l, half_r, grass_limit)
 
     yaw = ph[V.YAW]
 
@@ -496,12 +346,86 @@ def observe(o, ph, p, ef, ei, wsurf, kappa, edges, n, length, half_w, origin, di
 
 
 @njit(cache=True)
+def sense(o, ph, p, ef, ei, wsurf, edges, n, length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, points, counts, head, left, driven, grass_limit):
+    """The 312 inputs of track_version 2: own state, beams and the memory of earlier beam hits.
+
+    It takes no curvature, width ahead or boulder positions beyond what the beams hit, on purpose.
+    `head` and `left` are one-element views: the next memory slot, and metres until the next snapshot.
+    """
+    observe_own(o, ph, p, ef, ei, wsurf, length, half_l, half_r, grass_limit)
+
+    x = ph[V.X]
+
+    y = ph[V.Y]
+
+    yaw = ph[V.YAW]
+
+    edge_m = o[EDGE_AT:BOULDER_AT]
+
+    boulder_m = o[BOULDER_AT:MEMORY_AT]
+
+    S.cast_boulders(boulder_m, boulders, n_boulders, x, y, yaw)
+
+    S.cast_edges(edge_m, boulder_m, edges, n, origin, dims, start, items, x, y, yaw)
+
+    M.recall(o[MEMORY_AT:], points, counts, x, y, yaw)
+
+    left[0] -= driven
+
+    if left[0] <= 0.0:
+        M.remember(points, counts, head[0], edge_m, boulder_m, x, y, yaw)
+
+        head[0] = (head[0] + 1) % M.SNAPSHOTS
+
+        left[0] += M.SNAP_M
+
+    for k in range(EDGE_AT, N_SENSED):
+        o[k] /= S.BEAM_M
+
+
+@njit(cache=True)
+def look(i, driven, obs, phys, veh, ef, ei, wsurf, kappa, edges, n, length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, mem_points, mem_counts, mem_head, mem_left, grass_limit):
+    """Fill car i's observation; its width says which track_version the env runs."""
+    if obs.shape[1] == N_OBS:
+        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], n, length[i], half_l[i], half_r[i], origin[i], dims[i], start[i], items[i], grass_limit)
+    else:
+        sense(
+            obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], edges[i], n, length[i], half_l[i], half_r[i], boulders[i], n_boulders[i],
+            origin[i], dims[i], start[i], items[i], mem_points[i], mem_counts[i], mem_head[i : i + 1], mem_left[i : i + 1], driven, grass_limit,
+        )
+
+
+@njit(cache=True)
+def forget(i, mem_counts, mem_head, mem_left):
+    if len(mem_left):
+        mem_counts[i] = 0
+
+        mem_head[i] = 0
+
+        mem_left[i] = 0.0
+
+
+@njit(cache=True)
+def legacy_rows(rows, out, lo, hi, phys, veh, ef, ei, wsurf, kappa, edges, npts, length, half_l, half_r, origin, dims, start, items, grass_limit):
+    """The 57 old inputs of some cars, for old policies driving on track_version 2."""
+    for w in range(len(rows)):
+        i = rows[w]
+
+        observe(out[w], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], npts[i], length[i], half_l[i], half_r[i], origin[i], dims[i], start[i], items[i], grass_limit)
+
+        for k in range(N_OBS):
+            x = out[w, k] if math.isfinite(out[w, k]) else 0.0
+
+            out[w, k] = min(max(x, lo[k]), hi[k])
+
+
+@njit(cache=True)
 def track_stats(o, ef, ei, stats_min, stats_max, stats_sum, stats_sq, lo, hi):
     bad = 0
 
     first = ei[OBS_N] == 0
 
-    for k in range(N_OBS):
+    for k in range(o.shape[0]):
         x = o[k]
 
         if not math.isfinite(x):
@@ -530,17 +454,18 @@ def track_stats(o, ef, ei, stats_min, stats_max, stats_sum, stats_sq, lo, hi):
 
 
 @njit(cache=True)
-def update_surfaces(ph, p, wsurf, center, tangent, normal, surface, n, half_w, idx):
+def update_surfaces(ph, p, wsurf, center, tangent, normal, surface, n, half_l, half_r, island, idx):
     for k in range(4):
         wx, wy = V.wheel_position(ph, p, k)
 
-        wsurf[k] = wheel_surface(center, tangent, normal, surface, n, half_w, idx, p[V.KERB_W], wx, wy)
+        wsurf[k] = wheel_surface(center, tangent, normal, surface, n, half_l, half_r, island, idx, p[V.KERB_W], wx, wy)
 
 
 @njit(parallel=True, cache=True)
 def reset_cars(
     which, phys, veh, ef, ei, wsurf, obs, stats_min, stats_max, stats_sum, stats_sq, lo, hi,
-    center, tangent, normal, kappa, s, surface, edges, npts, length, half_w, origin, dims, start, items, grass_limit,
+    center, tangent, normal, kappa, s, surface, edges, npts, length, half_l, half_r, island, boulders, n_boulders, origin, dims, start, items,
+    mem_points, mem_counts, mem_head, mem_left, grass_limit,
 ):
     for w in prange(len(which)):
         i = which[w]
@@ -567,9 +492,11 @@ def reset_cars(
 
         stats_sq[i, :] = 0.0
 
-        update_surfaces(phys[i], veh[i], wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_w[i], 0)
+        update_surfaces(phys[i], veh[i], wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_l[i], half_r[i], island[i], 0)
 
-        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], n, length[i], half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
+        forget(i, mem_counts, mem_head, mem_left)
+
+        look(i, 0.0, obs, phys, veh, ef, ei, wsurf, kappa, edges, n, length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, mem_points, mem_counts, mem_head, mem_left, grass_limit)
 
         track_stats(obs[i], ef[i], ei[i], stats_min[i], stats_max[i], stats_sum[i], stats_sq[i], lo, hi)
 
@@ -577,7 +504,8 @@ def reset_cars(
 @njit(parallel=True, cache=True)
 def place_cars(
     which, k_idx, lat_off, s_prog, phys, veh, ef, ei, wsurf, obs, stats_min, stats_max, stats_sum, stats_sq, lo, hi,
-    center, tangent, normal, kappa, s, surface, edges, npts, length, half_w, origin, dims, start, items, grass_limit,
+    center, tangent, normal, kappa, s, surface, edges, npts, length, half_l, half_r, island, boulders, n_boulders, origin, dims, start, items,
+    mem_points, mem_counts, mem_head, mem_left, grass_limit,
 ):
     # Race mode only (race/env.py): like reset_cars, but stopped at centreline index k with a lateral
     # offset and a given progress, for grid places and respawns. Training never calls it.
@@ -622,15 +550,21 @@ def place_cars(
 
         stats_sq[i, :] = 0.0
 
-        update_surfaces(phys[i], veh[i], wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_w[i], k)
+        update_surfaces(phys[i], veh[i], wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_l[i], half_r[i], island[i], k)
 
-        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], n, length[i], half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
+        forget(i, mem_counts, mem_head, mem_left)
+
+        look(i, 0.0, obs, phys, veh, ef, ei, wsurf, kappa, edges, n, length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, mem_points, mem_counts, mem_head, mem_left, grass_limit)
 
         track_stats(obs[i], ef[i], ei[i], stats_min[i], stats_max[i], stats_sum[i], stats_sq[i], lo, hi)
 
 
 @njit(parallel=True, cache=True)
-def rebase_laps(which, phys, veh, ef, ei, wsurf, obs, kappa, edges, npts, length, half_w, origin, dims, start, items, grass_limit):
+def rebase_laps(
+    which, phys, veh, ef, ei, wsurf, obs,
+    center, tangent, normal, kappa, s, surface, edges, npts, length, half_l, half_r, island, boulders, n_boulders, origin, dims, start, items,
+    mem_points, mem_counts, mem_head, mem_left, grass_limit,
+):
     # Race mode only: a car that finished a lap keeps its physics state; its progress moves back by
     # one lap so the next lap starts seamlessly (the "lap fraction remaining" input reads 1 again).
     for w in prange(len(which)):
@@ -644,13 +578,14 @@ def rebase_laps(which, phys, veh, ef, ei, wsurf, obs, kappa, edges, npts, length
 
         ei[i, STEPS] = 0
 
-        observe(obs[i], phys[i], veh[i], ef[i], ei[i], wsurf[i], kappa[i], edges[i], npts[i], L, half_w[i], origin[i], dims[i], start[i], items[i], grass_limit)
+        look(i, 0.0, obs, phys, veh, ef, ei, wsurf, kappa, edges, npts[i], length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, mem_points, mem_counts, mem_head, mem_left, grass_limit)
 
 
 @njit(parallel=True, cache=True)
 def step_cars(
     actions, phys, veh, ef, ei, wsurf, obs, comps, outcome, stats_min, stats_max, stats_sum, stats_sq, lo, hi,
-    center, tangent, normal, kappa, s, surface, edges, npts, length, half_w, origin, dims, start, items,
+    center, tangent, normal, kappa, s, surface, edges, npts, length, half_l, half_r, island, boulders, n_boulders, origin, dims, start, items,
+    mem_points, mem_counts, mem_head, mem_left,
     substeps, dt_ctrl, v_clamp, grass_limit, stall_limit,
 ):
     dt = dt_ctrl / substeps
@@ -668,7 +603,7 @@ def step_cars(
 
         L = length[i]
 
-        hw = half_w[i]
+        hit = False
 
         steer_cmd = min(max(actions[i, 0], -1.0), 1.0)
 
@@ -698,9 +633,12 @@ def step_cars(
             else:
                 cmd = e[A2S]
 
-            update_surfaces(ph, p, wsurf[i], center[i], tangent[i], normal[i], surface[i], n, hw, st[IDX])
+            update_surfaces(ph, p, wsurf[i], center[i], tangent[i], normal[i], surface[i], n, half_l[i], half_r[i], island[i], st[IDX])
 
             V.substep(ph, p, cmd * p[V.MAX_STEER], pedal, wsurf[i], dt)
+
+            if n_boulders[i] > 0 and not hit:
+                hit = S.hits_boulder(boulders[i], n_boulders[i], ph[V.X], ph[V.Y], ph[V.YAW])
 
         j, s_loc, lat, heading = project(center[i], s[i], n, L, ph[V.X], ph[V.Y], st[IDX])
 
@@ -708,7 +646,9 @@ def step_cars(
 
         ds = (s_loc - e[S_LOC] + L / 2) % L - L / 2
 
-        on_track = abs(lat) <= hw
+        hw = half_l[i, j] if lat > 0 else half_r[i, j]
+
+        on_track = abs(lat) <= hw and not island[i, j, 0] < lat < island[i, j, 1]
 
         if abs(ds) > v_clamp * dt_ctrl:
             st[CLAMP_HITS] += 1
@@ -753,7 +693,7 @@ def step_cars(
 
         grass_out = e[GRASS_T] > grass_limit and not crash
 
-        lap = e[S_PROG] >= L and on_track and not crash
+        lap = e[S_PROG] >= L and on_track and not crash and not hit
 
         stall = stall_limit > 0.0 and e[STALL_T] > stall_limit and not (lap or crash or grass_out)
 
@@ -775,11 +715,13 @@ def step_cars(
 
         c[5] = 0.0 if on_track else -speed * dt_ctrl
 
-        c[6] = -1.0 if crash or grass_out or stall else 0.0
+        c[6] = -1.0 if hit or crash or grass_out or stall else 0.0
 
         c[7] = 1.0 if lap else 0.0
 
-        if lap:
+        if hit:
+            outcome[i] = BOULDER
+        elif lap:
             outcome[i] = LAP
         elif crash:
             outcome[i] = CRASH
@@ -792,6 +734,6 @@ def step_cars(
         else:
             outcome[i] = NONE
 
-        observe(obs[i], ph, p, e, st, wsurf[i], kappa[i], edges[i], n, L, hw, origin[i], dims[i], start[i], items[i], grass_limit)
+        look(i, speed * dt_ctrl, obs, phys, veh, ef, ei, wsurf, kappa, edges, n, length, half_l, half_r, boulders, n_boulders, origin, dims, start, items, mem_points, mem_counts, mem_head, mem_left, grass_limit)
 
         track_stats(obs[i], e, st, stats_min[i], stats_max[i], stats_sum[i], stats_sq[i], lo, hi)

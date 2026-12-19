@@ -264,7 +264,7 @@ class Memo:
     def view(self, x=0.0, y=0.0, yaw=0.0):
         out = np.empty(2 * M.SLICES)
 
-        M.view(out, self.points, self.counts, x, y, yaw)
+        M.recall(out, self.points, self.counts, x, y, yaw)
 
         return out[: M.SLICES], out[M.SLICES :]
 

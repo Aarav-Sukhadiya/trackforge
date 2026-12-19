@@ -60,7 +60,7 @@ class RaceVecEnv(VecTrackEnv):
 
             K.rebase_laps(
                 laps, st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"],
-                b.kappa, b.edges, b.npts, b.length, b.half_w, b.grid_origin, b.grid_dims, b.grid_start, b.grid_items,
+                *b.arrays(), *self.memory(),
                 self.cfg.grass_limit_s,
             )
 
@@ -91,7 +91,7 @@ class RaceVecEnv(VecTrackEnv):
             which, k, np.asarray(lat, float), s_from_line,
             st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"],
             st["stats_min"], st["stats_max"], st["stats_sum"], st["stats_sq"], self.lo, self.hi,
-            *self.bank.arrays(),
+            *self.bank.arrays(), *self.memory(),
             self.cfg.grass_limit_s,
         )
 

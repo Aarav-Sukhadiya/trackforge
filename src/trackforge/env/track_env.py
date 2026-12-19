@@ -1,4 +1,5 @@
 import math
+from dataclasses import dataclass
 
 import gymnasium as gym
 import numpy as np
@@ -7,7 +8,9 @@ from stable_baselines3.common.vec_env.base_vec_env import VecEnv
 
 from trackforge.config import EnvConfig
 from trackforge.env import kernel as K
-from trackforge.env.streams import ITEM_DTYPE, UNIFORM, TrackStreams, item_track
+from trackforge.env import memory as M
+from trackforge.env import sensors as S
+from trackforge.env.streams import UNIFORM, TrackStreams, item_dtype, item_track
 from trackforge.gen.track import Track
 from trackforge.physics import vehicle as V
 from trackforge.score.features import FEATURES
@@ -58,7 +61,46 @@ FALLBACKS = ["no_slot", "invalid", "unsolvable"]
 
 N_SOURCES = 6
 
-assert len(OBS_NAMES) == K.N_OBS
+PINCH_SHARE = 0.8
+
+PINCH_M = 6.5
+
+SENSED_GROUPS = {"edge_beam": S.N_BEAMS, "boulder_beam": S.N_BEAMS, "seen_edge": M.SLICES, "seen_boulder": M.SLICES}
+
+
+@dataclass(frozen=True)
+class ObsLayout:
+    names: list[str]
+    bounds: np.ndarray
+    exempt: list[str]  # may stay constant without being a fault
+    groups: list[slice]  # what one entry of an episode's obs_stats covers
+    stat_names: list[str]
+
+    @property
+    def stat_bounds(self) -> np.ndarray:
+        return np.array([self.bounds[g.start] for g in self.groups])
+
+
+def obs_layout(track_version: int) -> ObsLayout:
+    """The observation of a track_version: what the car knows, and nothing about the track ahead on version 2."""
+    if track_version == 1:
+        return ObsLayout(OBS_NAMES, OBS_BOUNDS, ZERO_VARIANCE_EXEMPT, [slice(k, k + 1) for k in range(K.N_OBS)], OBS_NAMES)
+
+    names, groups = OBS_NAMES[: K.N_OWN], [slice(k, k + 1) for k in range(K.N_OWN)]
+
+    for group, size in SENSED_GROUPS.items():
+        groups.append(slice(len(names), len(names) + size))
+
+        names = names + [f"{group}_{k}" for k in range(size)]
+
+    sensed = names[K.N_OWN :]
+
+    bounds = np.vstack([OBS_BOUNDS[: K.N_OWN], np.tile([0.0, 1.0], (len(sensed), 1))])
+
+    return ObsLayout(names, bounds, [*ZERO_VARIANCE_EXEMPT, *sensed, *SENSED_GROUPS], groups, OBS_NAMES[: K.N_OWN] + list(SENSED_GROUPS))
+
+
+assert len(OBS_NAMES) == K.N_OBS and len(obs_layout(2).names) == K.N_SENSED
 
 
 def source_tier(tier: int) -> int:
@@ -95,9 +137,13 @@ class VecTrackEnv(VecEnv):
 
         self.mask = np.array([name != dropped for name in REWARD_COMPONENTS], dtype=float)
 
-        self.lo = OBS_BOUNDS[:, 0].copy()
+        self.layout = obs_layout(cfg.track_version)
 
-        self.hi = OBS_BOUNDS[:, 1].copy()
+        n_obs = len(self.layout.names)
+
+        self.lo = self.layout.bounds[:, 0].copy()
+
+        self.hi = self.layout.bounds[:, 1].copy()
 
         self.streams = streams
 
@@ -135,13 +181,13 @@ class VecTrackEnv(VecEnv):
             "ef": np.zeros((n, K.N_EF)),
             "ei": np.zeros((n, K.N_EI), np.int64),
             "wsurf": np.zeros((n, 4), np.int64),
-            "obs": np.zeros((n, K.N_OBS)),
+            "obs": np.zeros((n, n_obs)),
             "comps": np.zeros((n, K.N_REWARD)),
             "outcome": np.zeros(n, np.int64),
-            "stats_min": np.zeros((n, K.N_OBS)),
-            "stats_max": np.zeros((n, K.N_OBS)),
-            "stats_sum": np.zeros((n, K.N_OBS)),
-            "stats_sq": np.zeros((n, K.N_OBS)),
+            "stats_min": np.zeros((n, n_obs)),
+            "stats_max": np.zeros((n, n_obs)),
+            "stats_sum": np.zeros((n, n_obs)),
+            "stats_sq": np.zeros((n, n_obs)),
             "reward_sum": np.zeros((n, K.N_REWARD)),
             "reward_total": np.zeros(n),
             "counters": np.zeros((n, N_SOURCES), np.int64),
@@ -149,7 +195,7 @@ class VecTrackEnv(VecEnv):
             "item_c": np.zeros(n, np.int64),
             "item_meta": np.zeros((n, 4)),
             "item_features": np.zeros((n, len(FEATURES))),
-            "items": np.zeros(n, ITEM_DTYPE),
+            "items": np.zeros(n, item_dtype(cfg.track_version)),
             "item_bucket": np.full(n, -1, np.int64),
             "item_fresh": np.ones(n, np.int64),
             "item_active": np.full(n, -1, np.int64),
@@ -164,9 +210,30 @@ class VecTrackEnv(VecEnv):
             "actions": np.zeros((n, 2)),
         }
 
+        slots = n if cfg.track_version > 1 else 0
+
+        memory = {
+            "mem_points": np.zeros((slots, M.SNAPSHOTS, M.POINTS, 2)),
+            "mem_counts": np.zeros((slots, M.SNAPSHOTS, 2), np.int64),
+            "mem_head": np.zeros(slots, np.int64),
+            "mem_left": np.zeros(slots),
+        }
+
+        # Version 1 keeps its state keys, so older checkpoints still load; its kernel calls get empty arrays.
+        self.no_memory = tuple(memory.values()) if slots == 0 else None
+
+        if slots:
+            self.state.update(memory)
+
         observation_space = spaces.Box(self.lo.astype(np.float32), self.hi.astype(np.float32), dtype=np.float32)
 
         super().__init__(n, observation_space, spaces.Box(-1.0, 1.0, (2,), np.float32))
+
+    def memory(self) -> tuple:
+        if self.no_memory is not None:
+            return self.no_memory
+
+        return tuple(self.state[key] for key in ("mem_points", "mem_counts", "mem_head", "mem_left"))
 
     @property
     def global_step(self) -> int:
@@ -174,7 +241,7 @@ class VecTrackEnv(VecEnv):
 
     def _streams(self) -> TrackStreams:
         if self.streams is None:
-            self.streams = TrackStreams(self.cfg.score_version, self.cfg.track_workers)
+            self.streams = TrackStreams(self.cfg.score_version, self.cfg.track_workers, track_version=self.cfg.track_version)
 
             self.owns_streams = True
 
@@ -263,6 +330,7 @@ class VecTrackEnv(VecEnv):
             self.lo,
             self.hi,
             *self.bank.arrays(),
+            *self.memory(),
             self.cfg.substeps,
             self.dt,
             self.cfg.progress_clamp_v,
@@ -384,14 +452,14 @@ class VecTrackEnv(VecEnv):
 
         st["item_features"][i] = item["features"]
 
-        self._load_track(i, item_track(item, self.cfg.score_version))
+        self._load_track(i, item_track(item, self.cfg.score_version, track_version=self.cfg.track_version))
 
     def _item_track(self, i: int) -> Track:
         st = self.state
 
         offsets = st["item_offsets"][i] if st["item_bucket"][i] == GENERATOR else None
 
-        return item_track(st["items"][i], self.cfg.score_version, offsets)
+        return item_track(st["items"][i], self.cfg.score_version, offsets, self.cfg.track_version)
 
     def _phase_b_track(self, i: int) -> bool:
         st = self.state
@@ -533,6 +601,7 @@ class VecTrackEnv(VecEnv):
             self.lo,
             self.hi,
             *self.bank.arrays(),
+            *self.memory(),
             self.cfg.grass_limit_s,
         )
 
@@ -543,11 +612,7 @@ class VecTrackEnv(VecEnv):
 
         ei = st["ei"][i]
 
-        n = max(int(ei[K.OBS_N]), 1)
-
-        mean = st["stats_sum"][i] / n
-
-        var = np.maximum(st["stats_sq"][i] / n - mean**2, 0.0)
+        low, high, mean, var = self._obs_stats(i)
 
         track = self.tracks[i]
 
@@ -557,7 +622,7 @@ class VecTrackEnv(VecEnv):
 
         lap_time = float(ei[K.STEPS] * self.dt) if outcome == "lap" else None
 
-        return {
+        record = {
             "env": int(i),
             "split": track.split,
             "seed": int(track.seed),
@@ -590,12 +655,49 @@ class VecTrackEnv(VecEnv):
             },
             "obs_stats": {
                 "n": int(ei[K.OBS_N]),
-                "min": st["stats_min"][i].round(6).tolist(),
-                "max": st["stats_max"][i].round(6).tolist(),
+                "min": low.round(6).tolist(),
+                "max": high.round(6).tolist(),
                 "mean": mean.round(6).tolist(),
                 "var": var.round(8).tolist(),
             },
         }
+
+        if self.cfg.track_version > 1:
+            record["fail_at"] = self._fail_at(i, outcome)
+
+        return record
+
+    def _obs_stats(self, i: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        st = self.state
+
+        n = max(int(st["ei"][i, K.OBS_N]), 1)
+
+        mean, square = st["stats_sum"][i] / n, st["stats_sq"][i] / n
+
+        low, high = st["stats_min"][i], st["stats_max"][i]
+
+        if self.cfg.track_version > 1:
+            groups = self.layout.groups
+
+            low, high = np.array([low[g].min() for g in groups]), np.array([high[g].max() for g in groups])
+
+            mean, square = np.array([mean[g].mean() for g in groups]), np.array([square[g].mean() for g in groups])
+
+        return low, high, mean, np.maximum(square - mean**2, 0.0)
+
+    def _fail_at(self, i: int, outcome: str) -> str | None:
+        """What the car failed at: a boulder, or the kind of road it was on when the episode ended."""
+        if outcome in ("lap", "boulder"):
+            return None if outcome == "lap" else outcome
+
+        j = int(self.state["ei"][i, K.IDX])
+
+        if self.bank.island[i, j, 1] > self.bank.island[i, j, 0]:
+            return "island"
+
+        width = self.bank.half_l[i, j] + self.bank.half_r[i, j]
+
+        return "pinch" if width <= max(PINCH_SHARE * self.tracks[i].width, PINCH_M) else "corner"
 
     def _source_fields(self, i: int, item_tier: int) -> dict:
         st = self.state
@@ -658,6 +760,22 @@ class VecTrackEnv(VecEnv):
         return indices
 
 
+def legacy_obs(env: VecTrackEnv, rows) -> np.ndarray:
+    """The 57 inputs of track_version 1 for some cars, so old policies can drive on new tracks."""
+    st, b = env.state, env.bank
+
+    rows = np.asarray(rows, np.int64)
+
+    out = np.zeros((len(rows), K.N_OBS))
+
+    K.legacy_rows(
+        rows, out, OBS_BOUNDS[:, 0].copy(), OBS_BOUNDS[:, 1].copy(), st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"],
+        b.kappa, b.edges, b.npts, b.length, b.half_l, b.half_r, b.grid_origin, b.grid_dims, b.grid_start, b.grid_items, env.cfg.grass_limit_s,
+    )
+
+    return out
+
+
 class TrackEnv(gym.Env):
     metadata = {"render_modes": []}
 
@@ -703,7 +821,7 @@ class TrackEnv(gym.Env):
         K.step_cars(
             st["actions"], st["phys"], st["veh"], st["ef"], st["ei"], st["wsurf"], st["obs"], st["comps"], st["outcome"],
             st["stats_min"], st["stats_max"], st["stats_sum"], st["stats_sq"], self.vec.lo, self.vec.hi,
-            *self.vec.bank.arrays(), self.cfg.substeps, self.vec.dt, self.cfg.progress_clamp_v, self.cfg.grass_limit_s, self.cfg.stall_limit_s,
+            *self.vec.bank.arrays(), *self.vec.memory(), self.cfg.substeps, self.vec.dt, self.cfg.progress_clamp_v, self.cfg.grass_limit_s, self.cfg.stall_limit_s,
         )
 
         st["env_steps"] += 1
@@ -716,7 +834,7 @@ class TrackEnv(gym.Env):
 
         outcome = int(st["outcome"][0])
 
-        terminated = outcome in (K.LAP, K.CRASH, K.GRASS_OUT, K.STALL)
+        terminated = outcome in (K.LAP, K.CRASH, K.GRASS_OUT, K.STALL, K.BOULDER)
 
         truncated = outcome == K.TIMEOUT
 

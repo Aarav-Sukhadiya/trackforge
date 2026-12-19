@@ -54,9 +54,11 @@ def build_policy(cfg: RunConfig):
     from gymnasium import spaces
     from stable_baselines3.common.policies import ActorCriticPolicy
 
-    from trackforge.env.track_env import OBS_BOUNDS
+    from trackforge.env.track_env import obs_layout
 
-    obs_space = spaces.Box(OBS_BOUNDS[:, 0].astype(np.float32), OBS_BOUNDS[:, 1].astype(np.float32), dtype=np.float32)
+    bounds = obs_layout(cfg.env.track_version).bounds
+
+    obs_space = spaces.Box(bounds[:, 0].astype(np.float32), bounds[:, 1].astype(np.float32), dtype=np.float32)
 
     act_space = spaces.Box(-1.0, 1.0, (2,), np.float32)
 

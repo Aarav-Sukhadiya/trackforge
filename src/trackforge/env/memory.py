@@ -1,7 +1,7 @@
 """A small map of what the beams have hit, seen from the car (track_version 2).
 
 Every SNAP_M metres driven, the current beam hits are stored as points in the world; the oldest snapshot is
-overwritten, so points live for SNAPSHOTS * SNAP_M = 60 m of driving. `view` gives the nearest remembered edge
+overwritten, so points live for SNAPSHOTS * SNAP_M = 60 m of driving. `recall` gives the nearest remembered edge
 and boulder point in SLICES directions all the way round the car.
 """
 
@@ -70,7 +70,7 @@ def remember(points, counts, head, edge_m, boulder_m, x, y, yaw):
 
 
 @njit(cache=True)
-def view(out, points, counts, x, y, yaw):
+def recall(out, points, counts, x, y, yaw):
     """Metres to the nearest remembered edge point, then boulder point, per slice. Slice 0 starts straight behind."""
     c = math.cos(yaw)
 
