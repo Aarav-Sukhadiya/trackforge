@@ -614,13 +614,14 @@ def env_bench(
     sb3: Annotated[bool, typer.Option(help="Also time end-to-end PPO training (collection + updates).")] = False,
     device: Annotated[str, typer.Option(help="Torch device for the end-to-end run.")] = "cpu",
     rollouts: Annotated[int, typer.Option(help="PPO rollouts to time end to end.")] = 3,
+    track_version: Annotated[int, typer.Option(min=1, max=2, help="2 adds changing width, boulders and islands, with the beam inputs.")] = 1,
 ) -> None:
     from trackforge.env.bench import end_to_end, raw_steps
 
-    result = {"raw": raw_steps(n_envs, steps)}
+    result = {"raw": raw_steps(n_envs, steps, track_version=track_version)}
 
     if sb3:
-        result["sb3"] = end_to_end(rollouts, device)
+        result["sb3"] = end_to_end(rollouts, device, track_version=track_version)
 
     typer.echo(json.dumps(result, indent=1))
 

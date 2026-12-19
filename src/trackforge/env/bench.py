@@ -15,10 +15,14 @@ def warm_streams(cfg: EnvConfig, streams: TrackStreams) -> None:
         streams.item(tier, i, 0)
 
 
-def raw_steps(n_envs: int = 32, steps: int = 3000, seed: int = 0) -> dict:
-    cfg = EnvConfig(n_envs=n_envs)
+def env_config(track_version: int, **kwargs) -> EnvConfig:
+    return EnvConfig(track_version=track_version, score_version=1 if track_version == 1 else 2, **kwargs)
 
-    streams = TrackStreams(cfg.score_version, cfg.track_workers)
+
+def raw_steps(n_envs: int = 32, steps: int = 3000, seed: int = 0, track_version: int = 1) -> dict:
+    cfg = env_config(track_version, n_envs=n_envs)
+
+    streams = TrackStreams(cfg.score_version, cfg.track_workers, track_version=track_version)
 
     env = VecTrackEnv(cfg, seed, streams)
 
@@ -49,18 +53,18 @@ def raw_steps(n_envs: int = 32, steps: int = 3000, seed: int = 0) -> dict:
     return {"n_envs": n_envs, "env_steps": steps * n_envs, "episodes": episodes, "seconds": round(elapsed, 3), "env_steps_per_s": round(steps * n_envs / elapsed)}
 
 
-def end_to_end(rollouts: int = 3, device: str = "cpu", seed: int = 0) -> dict:
+def end_to_end(rollouts: int = 3, device: str = "cpu", seed: int = 0, track_version: int = 1) -> dict:
     from stable_baselines3.common.vec_env import VecMonitor, VecNormalize
 
     from trackforge.train.runner import build_model, setup_determinism
 
-    cfg = RunConfig(seed=seed)
+    cfg = RunConfig(seed=seed, env=env_config(track_version))
 
     cfg = cfg.model_copy(update={"train": cfg.train.model_copy(update={"device": device})})
 
     setup_determinism(cfg)
 
-    streams = TrackStreams(cfg.env.score_version, cfg.env.track_workers)
+    streams = TrackStreams(cfg.env.score_version, cfg.env.track_workers, track_version=track_version)
 
     warm_streams(cfg.env, streams)
 

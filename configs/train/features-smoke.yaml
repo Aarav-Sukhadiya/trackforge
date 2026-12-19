@@ -1,0 +1,17 @@
+# track-smoke.yaml on tracks with changing width, boulders and islands (CI).
+name: features-smoke
+seed: 0
+env:
+  kind: track
+  n_envs: 16
+  source: uniform
+  score_version: 2
+  track_version: 2
+  track_workers: 2
+train:
+  total_timesteps: 32_768
+  n_steps: 512
+  batch_size: 2048
+  n_epochs: 4
+ckpt:
+  every_steps: 8_192

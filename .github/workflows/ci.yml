@@ -38,6 +38,12 @@ jobs:
       - name: Logic-error checks on the simulator smoke run
         run: uv run trackforge diag check runs/track-smoke --no-pretty
 
+      - name: Smoke training on featured tracks (32,768 steps)
+        run: uv run trackforge train --config configs/train/features-smoke.yaml --run-id features-smoke
+
+      - name: Logic-error checks on the featured smoke run
+        run: uv run trackforge diag check runs/features-smoke --no-pretty
+
       - name: Simulator benchmark (raw and end-to-end PPO)
         run: uv run trackforge env bench --sb3 --rollouts 2
 
@@ -56,5 +62,7 @@ jobs:
             runs/smoke/config.yaml
             runs/track-smoke/logs
             runs/track-smoke/config.yaml
+            runs/features-smoke/logs
+            runs/features-smoke/config.yaml
             runs/demo.mp4
           if-no-files-found: ignore
