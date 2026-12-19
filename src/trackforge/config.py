@@ -87,6 +87,9 @@ class EnvConfig(Strict):
     substeps: int = 4
     car: str = "gt"
     score_version: int = 2
+    # 1: plain tracks, 57 inputs. 2: changing width, boulders and islands (gen/features.py), sensed with
+    # beams only (312 inputs, env/track_env.py obs_layout).
+    track_version: Literal[1, 2] = 1
     source: Literal["uniform", "tier", "curriculum"] = "uniform"
     tier: int = 0
     track_workers: int = 2
@@ -114,6 +117,17 @@ class EnvConfig(Strict):
             data.setdefault("time_limit_factor", DUMMY_DEFAULTS["time_limit_factor"])
 
         return data
+
+    @model_validator(mode="after")
+    def features_need_plain_sources(self):
+        if self.track_version > 1:
+            if self.kind != "track":
+                raise ValueError("track_version 2 needs kind: track")
+
+            if self.source == "curriculum" or self.adversary.enabled:
+                raise ValueError("track_version 2 does not support the curriculum or the adversary")
+
+        return self
 
 
 class TrainConfig(Strict):
@@ -190,7 +204,7 @@ UNHASHED = {"logging", "telemetry", "eval", "diagnostics", "runs_dir"}
 
 # Keys added after runs already existed: left out of the hash while they hold their default, so
 # the hashes of older runs (whose config.yaml lacks the key) do not change.
-HASH_DEFAULT_OMITTED = {("train", "rollout_device"): "same"}
+HASH_DEFAULT_OMITTED = {("train", "rollout_device"): "same", ("env", "track_version"): 1}
 
 
 def load_config(path: str | Path, overrides: dict | None = None) -> RunConfig:
