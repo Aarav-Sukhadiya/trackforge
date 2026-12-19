@@ -68,10 +68,13 @@ def impossible_laps(episodes: list[dict]) -> dict:
     bad = []
 
     for ep in episodes:
-        if ep["outcome"] == "lap" and ep["lap_time"] is not None and ep["lap_time"] < 0.8 * ep["t_star0"]:
+        # Only featured tracks log fail_at. Their T*0 follows the safe line, which a good driver can beat.
+        limit = 0.65 if "fail_at" in ep else 0.8
+
+        if ep["outcome"] == "lap" and ep["lap_time"] is not None and ep["lap_time"] < limit * ep["t_star0"]:
             bad.append({**_where(ep), "lap_time": ep["lap_time"], "t_star0": ep["t_star0"]})
 
-    return _result(bad, "a finished lap faster than 0.8 x T*0")
+    return _result(bad, "a finished lap faster than 0.8 x T*0 (0.65 on featured tracks)")
 
 
 def seed_splits(episodes: list[dict], reserved: set[tuple[int, int]]) -> dict:

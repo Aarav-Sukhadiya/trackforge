@@ -1,10 +1,11 @@
+import dataclasses
 import hashlib
 
 import pytest
 import numpy as np
 
 from trackforge.env.streams import UNIFORM, TrackStreams, item_track
-from trackforge.gen.features import TIERS, decorate, decorated, reach_of
+from trackforge.gen.features import TIERS, decorate, decorated, one_try, reach_of
 from trackforge.gen.generate import generate, try_generate
 from trackforge.gen.params import params_at, random_params
 from trackforge.gen.safeline import HALF_CAR_M, MARGIN_M, ensure_line, safe_line
@@ -330,7 +331,7 @@ def features_digest() -> str:
     return digest.hexdigest()[:16]
 
 
-GOLDEN_FEATURES = "81b4aa61bac0a7d2"
+GOLDEN_FEATURES = "68f1c20261d67bbd"
 
 
 def test_featured_tracks_match_the_reference_machine():
@@ -420,3 +421,45 @@ def test_all_tiers_come_from_the_uniform_stream(tmp_path):
     tiers = [int(streams.item(UNIFORM, 1, c)["tier"]) for c in range(300)]
 
     assert all(0.1 <= tiers.count(t) / 300 <= 0.3 for t in range(5))
+
+
+def test_safe_line_passes_an_island_with_two_equal_lanes():
+    base = oval(width=10.0)
+
+    half = np.full(base.n, 5.0)
+
+    half[48:122] = 8.0
+
+    track = featured(base, half_left=half, half_right=half, island=(60, 110, -1.5, 1.5))
+
+    line = safe_line(track, CAR)
+
+    assert line is not None and np.abs(line[60:110]).min() >= 1.5 + HALF_CAR_M + MARGIN_M - 0.3
+
+
+def test_safe_line_exists_wherever_the_lap_is_cut():
+    sides = ("center", "left", "right", "tangent", "normal", "kappa", "surface", "half_left", "half_right", "island")
+
+    found = 0
+
+    for base in base_tracks(10):
+        for k in range(2):
+            got = one_try(base, 3, k, None)
+
+            if got is None:
+                continue
+
+            track = got[0]
+
+            results = []
+
+            for shift in (0, track.n // 3, 2 * track.n // 3):
+                rolled = dataclasses.replace(track, **{name: np.roll(getattr(track, name), -shift, axis=0) for name in sides}, line=None)
+
+                results.append(safe_line(rolled, CAR) is not None)
+
+            assert len(set(results)) == 1, (base.seed, k, results)
+
+            found += results[0]
+
+    assert found >= 12

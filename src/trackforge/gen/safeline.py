@@ -82,24 +82,44 @@ def blocked_cells(center, tangent, normal, half_l, half_r, island, boulders, cle
 
 
 @njit(cache=True)
+def clearest_station(blocked):
+    """Middle of the longest stretch with a free centreline: the path must start and end there, so nothing may be close.
+
+    The widest station would be a bad choice: the road is widest right beside an island.
+    """
+    n = blocked.shape[0]
+
+    best = 0
+
+    longest = 0
+
+    run = 0
+
+    for k in range(2 * n):
+        if blocked[k % n, HALF_CELLS]:
+            run = 0
+
+            continue
+
+        run += 1
+
+        if run > longest:
+            longest = run
+
+            best = k - run // 2
+
+        if run == n:
+            break
+
+    return best % n
+
+
+@njit(cache=True)
 def cheapest_path(blocked):
     """One cell per station, moving at most one cell sideways per metre, closed over the lap. Empty: no way."""
     n, cells = blocked.shape
 
-    start = 0
-
-    most = -1
-
-    for j in range(n):
-        free = 0
-
-        for c in range(cells):
-            free += not blocked[j, c]
-
-        if free > most:
-            most = free
-
-            start = j
+    start = clearest_station(blocked)
 
     first = -1
 

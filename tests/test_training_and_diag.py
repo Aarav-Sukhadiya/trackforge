@@ -176,3 +176,15 @@ def test_nan_triggers_emergency_checkpoint_that_resume_ignores(tmp_path):
     assert len(emergency) == 1 and not emergency[0].resumable
 
     assert store.find_resumable(run_dir / "ckpt").step == 4096
+
+
+def test_impossible_lap_limit_allows_beating_the_safe_line():
+    from trackforge.diag.checks import impossible_laps
+
+    def lap(ratio, **extra):
+        return {"outcome": "lap", "lap_time": 50.0 * ratio, "t_star0": 50.0, "global_step": 1, "env": 0, "split": 0, "seed": 1, **extra}
+
+    # T*0 of a featured track follows the safe line, up to 17% slower than the centreline.
+    assert impossible_laps([lap(0.75, fail_at=None), lap(0.85)])["violations"] == 0
+
+    assert impossible_laps([lap(0.6, fail_at=None)])["violations"] == 1 and impossible_laps([lap(0.75)])["violations"] == 1

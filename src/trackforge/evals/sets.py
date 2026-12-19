@@ -77,6 +77,11 @@ class EvalSet:
         return track
 
 
+def default_set(kind: str, track_version: int) -> str:
+    """The newest set with the kind of track a run trained on."""
+    return set_name(kind, max(v for v, (_, tracks) in SET_SPECS.items() if tracks == track_version))
+
+
 def set_name(kind: str, version: int) -> str:
     return f"{kind}-v{version}"
 

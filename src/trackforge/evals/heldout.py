@@ -4,7 +4,7 @@ from pathlib import Path
 
 from trackforge.config import load_config
 from trackforge.evals.runner import evaluate
-from trackforge.evals.sets import SETS_DIR, load_set
+from trackforge.evals.sets import SETS_DIR, default_set, load_set
 from trackforge.evals.watch import candidates, run_ended
 from trackforge.score.scorer import REPO
 from trackforge.telemetry import jsonl
@@ -13,7 +13,7 @@ from trackforge.telemetry.system import git_info
 RESULTS_DIR = REPO / "results"
 
 
-def evaluate_heldout(run_dir: Path, set_name: str = "heldout-v2", reason: str = "", force: bool = False, results_dir: Path = RESULTS_DIR, sets_dir: Path = SETS_DIR) -> dict:
+def evaluate_heldout(run_dir: Path, set_name: str | None = None, reason: str = "", force: bool = False, results_dir: Path = RESULTS_DIR, sets_dir: Path = SETS_DIR) -> dict:
     run_dir = Path(run_dir)
 
     out = results_dir / "heldout" / f"{run_dir.name}.json"
@@ -36,6 +36,8 @@ def evaluate_heldout(run_dir: Path, set_name: str = "heldout-v2", reason: str = 
     steps = candidates(run_dir, cfg.train.total_timesteps)
 
     final_step = max(steps)
+
+    set_name = set_name or default_set("heldout", cfg.env.track_version)
 
     eval_set = load_set(set_name, sets_dir, allow_heldout=True)
 

@@ -339,15 +339,15 @@ def eval_build_set(
 @eval_app.command("run")
 def eval_run(
     ckpt: Annotated[Path, typer.Option(help="Checkpoint or snapshot folder, run folder, or runs/<id>/best.")],
-    set_name: Annotated[str, typer.Option("--set", help="Validation set name, e.g. val-v2.")] = "val-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set name (default: val-v2, or val-v3 for a run on featured tracks).")] = None,
     quick: Annotated[bool, typer.Option(help="10 tracks per tier instead of all 50.")] = False,
     per_track: Annotated[bool, typer.Option(help="Also print every track's result.")] = False,
 ):
     """Evaluate one checkpoint on a validation set (deterministic policy, nominal car, 1 lap per track)."""
-    from trackforge.evals.runner import evaluate
-    from trackforge.evals.sets import load_set
+    from trackforge.evals.runner import checkpoint_config, evaluate, resolve
+    from trackforge.evals.sets import default_set, load_set
 
-    eval_set = load_set(set_name)
+    eval_set = load_set(set_name or default_set("val", checkpoint_config(resolve(ckpt)).env.track_version))
 
     result = evaluate(ckpt, eval_set, eval_set.quick() if quick else None)
 
@@ -374,7 +374,7 @@ def eval_watch(
 @eval_app.command("reeval")
 def eval_reeval(
     run_dir: Path,
-    set_name: Annotated[str, typer.Option("--set", help="Validation set to re-evaluate on.")] = "val-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Validation set to re-evaluate on (default: val-v2, or val-v3 for a run on featured tracks).")] = None,
     threads: Annotated[int | None, typer.Option(help="Pin to this many cores (default: all).")] = None,
 ):
     """Re-evaluate a run's full-cadence snapshots on a new validation set and repoint best (the M5 runs after calibration)."""
@@ -425,7 +425,7 @@ def eval_rank(
 @eval_app.command("heldout")
 def eval_heldout(
     run_dir: Path,
-    set_name: Annotated[str, typer.Option("--set", help="Held-out set.")] = "heldout-v2",
+    set_name: Annotated[str | None, typer.Option("--set", help="Held-out set (default: heldout-v2, or heldout-v3 for a run on featured tracks).")] = None,
     reason: Annotated[str, typer.Option(help="Why held-out is used (logged), e.g. 'M6 exit'.")] = "",
     force: Annotated[bool, typer.Option(help="Evaluate again although this run already has held-out results.")] = False,
 ):

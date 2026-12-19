@@ -366,3 +366,41 @@ def test_set_v3_tracks_are_featured(tmp_path):
         assert result.tier == val.tier[i] and result.t_star0 == val.t_star0[i]
 
         assert (len(track.boulders) > 0) == (val.tier[i] >= 2) and track.island.any() == (val.tier[i] >= 3)
+
+
+def test_default_sets_follow_the_kind_of_track_a_run_trained_on():
+    plain, features = RunConfig(), RunConfig(env=EnvConfig(track_version=2, score_version=2))
+
+    assert [sets.default_set(kind, cfg.env.track_version) for cfg in (plain, features) for kind in ("val", "heldout")] == ["val-v2", "heldout-v2", "val-v3", "heldout-v3"]
+
+
+def test_heldout_and_reeval_pick_the_featured_sets_for_a_features_run(tmp_path, monkeypatch):
+    from trackforge.evals import heldout, watch
+
+    run = tmp_path / "features-s1"
+
+    run.mkdir()
+
+    (run / "config.yaml").write_text("name: features\nenv: {track_version: 2, score_version: 2}\n")
+
+    (run / "best.json").write_text(json.dumps({"step": 1, "checkpoint": "x"}))
+
+    asked = []
+
+    def stop(name, *args, **kwargs):
+        asked.append(name)
+
+        raise KeyError(name)
+
+    for module in (heldout, watch):
+        monkeypatch.setattr(module, "load_set", stop)
+
+    monkeypatch.setattr(heldout, "run_ended", lambda _: True)
+
+    monkeypatch.setattr(heldout, "candidates", lambda *_: {1: run})
+
+    for call in (lambda: heldout.evaluate_heldout(run, results_dir=tmp_path), lambda: watch.reeval(run)):
+        with pytest.raises(KeyError):
+            call()
+
+    assert asked == ["heldout-v3", "val-v3"]
