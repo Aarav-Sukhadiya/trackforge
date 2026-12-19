@@ -100,7 +100,7 @@ def eval_series(run_dir: Path, set_name: str) -> list[dict]:
     return rows
 
 
-def tb_series(run_dir: Path, bin_steps: int = 1_000_000) -> dict:
+def tb_series(run_dir: Path, tags: dict = TB_TAGS, cache_dir: Path = CACHE, bin_steps: int = 1_000_000) -> dict:
     """PPO update stats from TensorBoard, averaged per 1M-step bin; cached per event-file size."""
     files = sorted((run_dir / "tb").glob("events.out.tfevents.*"))
 
@@ -109,7 +109,7 @@ def tb_series(run_dir: Path, bin_steps: int = 1_000_000) -> dict:
 
     key = [[f.name, f.stat().st_size] for f in files]
 
-    cache = CACHE / f"{run_dir.name}.json"
+    cache = cache_dir / f"{run_dir.name}.json"
 
     if cache.exists():
         stored = json.loads(cache.read_text())
@@ -123,12 +123,12 @@ def tb_series(run_dir: Path, bin_steps: int = 1_000_000) -> dict:
 
     ea.Reload()
 
-    tags = set(ea.Tags()["scalars"])
+    logged = set(ea.Tags()["scalars"])
 
     series = {}
 
-    for name, tag in TB_TAGS.items():
-        if tag not in tags:
+    for name, tag in tags.items():
+        if tag not in logged:
             continue
 
         bins = {}
@@ -140,7 +140,7 @@ def tb_series(run_dir: Path, bin_steps: int = 1_000_000) -> dict:
 
         series[name] = [[b * bin_steps, sum(v) / len(v)] for b, v in sorted(bins.items()) if b > 0]
 
-    CACHE.mkdir(parents=True, exist_ok=True)
+    cache_dir.mkdir(parents=True, exist_ok=True)
 
     cache.write_text(json.dumps({"key": key, "series": series}))
 

@@ -3,29 +3,32 @@
 import json
 from pathlib import Path
 
-from trackforge.dash.collect import collect
+from trackforge.dash import collect as runs_page
+from trackforge.dash import features as features_page
 
 PAGE = Path(__file__).with_name("page.html")
 
+FEATURES_PAGE = Path(__file__).with_name("features.html")
 
-def render(data: dict, refresh: int = 0) -> str:
+
+def render(data: dict, refresh: int = 0, template: Path = PAGE) -> str:
     blob = json.dumps({**data, "refresh": refresh}, separators=(",", ":")).replace("</", "<\\/")
 
-    page = PAGE.read_text().replace("/*__DATA__*/null", blob)
+    page = template.read_text().replace("/*__DATA__*/null", blob)
 
     meta = f'<meta http-equiv="refresh" content="{refresh}">' if refresh else ""
 
     return page.replace("<!--REFRESH-->", meta)
 
 
-def write(run_dirs: list[Path], out: Path, refresh: int = 0) -> dict:
-    data = collect(run_dirs)
+def write(run_dirs: list[Path], out: Path, refresh: int = 0, features: bool = False) -> dict:
+    data = (features_page if features else runs_page).collect(run_dirs)
 
     out.parent.mkdir(parents=True, exist_ok=True)
 
     tmp = out.with_suffix(".tmp")
 
-    tmp.write_text(render(data, refresh))
+    tmp.write_text(render(data, refresh, FEATURES_PAGE if features else PAGE))
 
     tmp.replace(out)  # atomic, so a browser reload never sees a half-written page
 

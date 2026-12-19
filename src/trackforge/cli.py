@@ -442,8 +442,9 @@ def eval_heldout(
 
 @app.command()
 def dash(
-    runs: Annotated[list[str] | None, typer.Argument(help="Run folders or patterns under runs/ (default: the uniform-100m-v2, g999-v2 and ent-v2 seed search).")] = None,
-    out: Annotated[Path, typer.Option(help="HTML file to write.")] = Path("runs/dashboard.html"),
+    runs: Annotated[list[str] | None, typer.Argument(help="Run folders or patterns under runs/ (default: the uniform-100m-v2, g999-v2 and ent-v2 seed search; with --features every track_version 2 run).")] = None,
+    features: Annotated[bool, typer.Option("--features", help="The page for runs on tracks with pinches, boulders and islands (track_version 2).")] = False,
+    out: Annotated[Path | None, typer.Option(help="HTML file to write (default runs/dashboard.html, or runs/dashboard-features.html).")] = None,
     watch: Annotated[int, typer.Option(help="Regenerate every N seconds (the page reloads itself at the same rate); 0 writes once.")] = 0,
     serve: Annotated[int, typer.Option(help="Also serve the page at http://localhost:PORT/ (implies --watch 120 unless given).")] = 0,
 ):
@@ -451,8 +452,11 @@ def dash(
     import time
 
     from trackforge.dash.collect import DEFAULT_PATTERNS, resolve
+    from trackforge.dash.features import feature_runs
     from trackforge.dash.render import serve as serve_page
     from trackforge.dash.render import write
+
+    out = out or Path("runs/dashboard-features.html" if features else "runs/dashboard.html")
 
     if serve:
         watch = watch or 120
@@ -462,9 +466,9 @@ def dash(
         typer.echo(f"serving http://localhost:{serve}/")
 
     while True:
-        dirs = resolve(Path("runs"), runs or DEFAULT_PATTERNS)
+        dirs = feature_runs(Path("runs")) if features and not runs else resolve(Path("runs"), runs or DEFAULT_PATTERNS)
 
-        data = write(dirs, out, watch)
+        data = write(dirs, out, watch, features)
 
         typer.echo(f"{time.strftime('%H:%M:%S')} wrote {out} ({len(data['runs'])} runs, {len(data['arms'])} arms)")
 
