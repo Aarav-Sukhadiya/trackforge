@@ -13,6 +13,7 @@ import numpy as np
 
 from trackforge.env import kernel as K
 from trackforge.env.controller import ProfileController
+from trackforge.env.track_env import policy_obs
 from trackforge.gen.track import Track
 from trackforge.race.env import race_env
 from trackforge.race.tracks import self_crossings
@@ -47,8 +48,11 @@ class PolicyEntrantDriver:
     def __init__(self, policy):
         self.policy = policy
 
+    def bind(self, env, index: int) -> None:
+        self.env, self.index = env, index
+
     def act(self, obs_row: np.ndarray) -> np.ndarray:
-        action, _ = self.policy.predict(obs_row[None].astype(np.float32), deterministic=True)
+        action, _ = self.policy.predict(policy_obs(self.policy, self.env, [self.index]), deterministic=True)
 
         return np.asarray(action, float).reshape(2)
 

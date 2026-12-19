@@ -776,6 +776,19 @@ def legacy_obs(env: VecTrackEnv, rows) -> np.ndarray:
     return out
 
 
+def policy_obs(policy, env: VecTrackEnv, rows) -> np.ndarray:
+    """What `policy` gets to see for some cars: the env's own inputs, or the old 57 for a policy trained on track_version 1."""
+    size, own = policy.observation_space.shape[0], env.state["obs"].shape[1]
+
+    if size == own:
+        return env.state["obs"][np.asarray(rows, np.int64)].astype(np.float32)
+
+    if size == K.N_OBS:
+        return legacy_obs(env, rows).astype(np.float32)
+
+    raise ValueError(f"the policy takes {size} inputs, but this env gives {own}; run it with env.track_version=2")
+
+
 class TrackEnv(gym.Env):
     metadata = {"render_modes": []}
 

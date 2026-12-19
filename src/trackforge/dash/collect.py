@@ -92,6 +92,7 @@ def eval_series(run_dir: Path, set_name: str) -> list[dict]:
                 "ratio": s.get("t4_lap_time_ratio"),
                 "crash": outcomes.get("crash", 0) / n,
                 "stall": outcomes.get("stall", 0) / n,
+                "boulder": outcomes.get("boulder", 0) / n,
                 "grass": outcomes.get("grass", 0) / n,
                 "flips": flips,
             }

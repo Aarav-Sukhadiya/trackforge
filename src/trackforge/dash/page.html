@@ -88,6 +88,7 @@ tr.stopped td { color: var(--text-secondary); }
   <div class="card"><h2>T4 crashes</h2><p class="note">Share of T4 tracks ending in a crash.</p><div id="c-crash"></div></div>
   <div class="card"><h2>T4 stalls</h2><p class="note">Share ending with 5 s without progress.</p><div id="c-stall"></div></div>
   <div class="card"><h2>T4 grass exits</h2><p class="note">Share ending after 2 s on grass.</p><div id="c-grass"></div></div>
+  <div class="card" id="card-boulder"><h2>T4 boulder hits</h2><p class="note">Share ending against a boulder (tracks with features).</p><div id="c-boulder"></div></div>
 </div>
 
 <div class="section"><h2>PPO updates (TensorBoard, 1M-step means)</h2>
@@ -341,6 +342,9 @@ lineChart("c-ratio", { key: "ratio", label: "T4 lap-time ratio", fmt: fix(3), ti
 lineChart("c-crash", { key: "crash", label: "T4 crashes", fmt: pct, tick: pct0, zero: true, meanOnly: true });
 lineChart("c-stall", { key: "stall", label: "T4 stalls", fmt: pct, tick: pct0, zero: true, meanOnly: true });
 lineChart("c-grass", { key: "grass", label: "T4 grass exits", fmt: pct, tick: pct0, zero: true, meanOnly: true });
+const hasBoulders = DATA.runs.some(r => (r.evals || []).some(e => e.boulder > 0));
+document.getElementById("card-boulder").hidden = !hasBoulders;
+if (hasBoulders) lineChart("c-boulder", { key: "boulder", label: "T4 boulder hits", fmt: pct, tick: pct0, zero: true, meanOnly: true });
 lineChart("c-std", { tb: "std", label: "Action std", fmt: sig, tick: v => String(v), log: true });
 lineChart("c-kl", { tb: "kl", label: "Approx KL", fmt: sig, tick: fix(3), zero: true, meanOnly: true });
 lineChart("c-clip", { tb: "clip", label: "Clip fraction", fmt: fix(3), tick: fix(2), zero: true, meanOnly: true });

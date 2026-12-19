@@ -6,7 +6,7 @@ import numpy as np
 from trackforge.config import EnvConfig
 from trackforge.env import kernel as K
 from trackforge.env.controller import ProfileController
-from trackforge.env.track_env import VecTrackEnv
+from trackforge.env.track_env import VecTrackEnv, policy_obs
 from trackforge.gen.track import Track
 from trackforge.physics import vehicle as V
 from trackforge.physics.car import nominal_car
@@ -66,7 +66,7 @@ class PolicyDriver:
         self.model = model
 
     def act(self, session) -> np.ndarray:
-        obs = session.env.state["obs"].astype(np.float32)
+        obs = policy_obs(self.model, session.env, np.arange(session.env.num_envs))
 
         actions, _ = self.model.predict(obs, deterministic=True)
 
